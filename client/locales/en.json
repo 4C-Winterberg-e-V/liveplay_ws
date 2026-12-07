@@ -490,6 +490,18 @@
     "hint": "No account? Ask whoever set up this server.",
     "setupHint": "Until an account exists, anyone who can reach this server can run the show."
   },
+  "pair": {
+    "title": "Pair This Device",
+    "message": "Enter the PIN shown on the show computer to control LivePlay from this device.",
+    "pin": "PIN",
+    "deviceName": "Device name",
+    "submit": "Pair",
+    "wrong": "That PIN is not right. Check it on the show computer and try again.",
+    "wrongWait": "That PIN is not right. Too many tries: wait {seconds} s.",
+    "locked": "Too many wrong PINs. Try again in {seconds} s.",
+    "failed": "Pairing failed: {error}",
+    "hint": "On the show computer: Settings → Phone remote. The PIN is never part of the link or the QR code."
+  },
   "connectionLost": {
     "title": "Connection Lost",
     "message": "Lost connection to the LivePlay server at {url}.",

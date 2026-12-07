@@ -490,6 +490,18 @@
     "hint": "Kein Konto? Fragen Sie die Person, die diesen Server eingerichtet hat.",
     "setupHint": "Solange kein Konto existiert, kann jeder, der diesen Server erreicht, die Show fahren."
   },
+  "pair": {
+    "title": "Dieses Gerät koppeln",
+    "message": "Gib die PIN ein, die am Show-Rechner angezeigt wird, um LivePlay von diesem Gerät aus zu steuern.",
+    "pin": "PIN",
+    "deviceName": "Gerätename",
+    "submit": "Koppeln",
+    "wrong": "Diese PIN stimmt nicht. Prüfe sie am Show-Rechner und versuche es erneut.",
+    "wrongWait": "Diese PIN stimmt nicht. Zu viele Versuche: warte {seconds} s.",
+    "locked": "Zu viele falsche PINs. Versuche es in {seconds} s erneut.",
+    "failed": "Koppeln fehlgeschlagen: {error}",
+    "hint": "Am Show-Rechner: Einstellungen → Handy-Fernbedienung. Die PIN steht nie im Link oder im QR-Code."
+  },
   "connectionLost": {
     "title": "Verbindung verloren",
     "message": "Die Verbindung zum LivePlay-Server unter {url} ist unterbrochen.",

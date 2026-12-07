@@ -1,7 +1,60 @@
 <template>
   <transition name="fade">
     <div v-if="visible" class="lgn-overlay">
-      <div class="lgn-dialog">
+      <!-- Phone remote: this browser is not paired yet. One field, the PIN
+           shown on the show computer; the device name is pre-filled and only
+           matters for the list of paired devices there. -->
+      <div v-if="pairing" class="lgn-dialog">
+        <div class="lgn-header">
+          <span class="material-symbols-rounded lgn-icon">phonelink_lock</span>
+          <h2>{{ t('pair.title') }}</h2>
+        </div>
+        <p class="lgn-body">{{ t('pair.message') }}</p>
+
+        <form class="lgn-form" @submit.prevent="submitPin">
+          <label class="lgn-field">
+            <span>{{ t('pair.pin') }}</span>
+            <input
+              ref="pinInput"
+              v-model="pin"
+              class="lgn-pin"
+              type="text"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              autocomplete="one-time-code"
+              enterkeyhint="go"
+              :maxlength="server.pinLength"
+              :placeholder="'•'.repeat(server.pinLength)"
+              :disabled="busy || wait > 0"
+              @input="onPinInput"
+            />
+          </label>
+          <label class="lgn-field">
+            <span>{{ t('pair.deviceName') }}</span>
+            <input
+              v-model="deviceName"
+              type="text"
+              autocomplete="off"
+              maxlength="64"
+              enterkeyhint="go"
+              :disabled="busy"
+            />
+          </label>
+
+          <p v-if="pairMessage" class="lgn-error" role="alert">{{ pairMessage }}</p>
+
+          <div class="lgn-actions">
+            <button class="lgn-btn primary" type="submit" :disabled="busy || wait > 0 || pin.length < server.pinLength">
+              <span v-if="busy" class="material-symbols-rounded lgn-spinner">progress_activity</span>
+              <span v-else class="material-symbols-rounded">link</span>
+              <span>{{ t('pair.submit') }}</span>
+            </button>
+          </div>
+        </form>
+        <p class="lgn-hint">{{ t('pair.hint') }}</p>
+      </div>
+
+      <div v-else class="lgn-dialog">
         <div class="lgn-header">
           <span class="material-symbols-rounded lgn-icon">
             {{ isSetup ? 'person_add' : 'lock' }}
@@ -69,7 +122,7 @@
             <!-- The way out that does not need a password: point at a
                  different server. Without it, an operator who has locked
                  themselves out of one rig cannot reach any other. -->
-            <button class="lgn-btn" type="button" :disabled="busy" @click="openServerSettings">
+            <button v-if="!inBrowser" class="lgn-btn" type="button" :disabled="busy" @click="openServerSettings">
               <span class="material-symbols-rounded">dns</span>
               <span>{{ t('login.changeServer') }}</span>
             </button>
@@ -85,8 +138,11 @@
 </template>
 
 <script setup lang="ts">
+import { IN_BROWSER, guessDeviceName } from '~/composables/useLiveplayServer';
+
 const { t } = useLocalization();
 const server = useLiveplayServer();
+const inBrowser = IN_BROWSER;
 
 // Mirrors the server's kMinPasswordLength. The server is the authority and
 // will refuse a short one regardless; this only saves a round trip and lets
@@ -100,7 +156,8 @@ const busy     = ref(false);
 const localError = ref<string | null>(null);
 const nameInput  = ref<HTMLInputElement | null>(null);
 
-const visible = computed(() => !!server.needsLogin);
+const pairing = computed(() => !!server.needsPairing);
+const visible = computed(() => !!server.needsLogin || pairing.value);
 // The same screen does both jobs: a server with no accounts is asking to be
 // set up, not asking who you are. Splitting them into two components would
 // duplicate the form and the plumbing to say one different sentence.
@@ -121,6 +178,65 @@ watch(visible, (shown) => {
   confirm.value = '';
   void nextTick(() => nameInput.value?.focus());
 });
+
+// ---- Pairing ---------------------------------------------------------------
+const pin        = ref('');
+const deviceName = ref(guessDeviceName());
+const pinInput   = ref<HTMLInputElement | null>(null);
+// Seconds until the server takes another PIN from this address. Counted down
+// here from the server's Retry-After so the button says when, not just "no".
+const wait = ref(0);
+let waitTimer: ReturnType<typeof setInterval> | null = null;
+
+function startWait(seconds: number) {
+  wait.value = Math.max(0, Math.ceil(seconds));
+  if (waitTimer) clearInterval(waitTimer);
+  if (wait.value <= 0) return;
+  waitTimer = setInterval(() => {
+    wait.value -= 1;
+    if (wait.value <= 0) {
+      clearInterval(waitTimer!); waitTimer = null;
+      void nextTick(() => pinInput.value?.focus());
+    }
+  }, 1000);
+}
+onBeforeUnmount(() => { if (waitTimer) clearInterval(waitTimer); });
+
+const pairMessage = computed(() => {
+  const e = server.pairError;
+  if (!e) return null;
+  if (e === 'wrong')  return wait.value > 0 ? t('pair.wrongWait', { seconds: wait.value }) : t('pair.wrong');
+  if (e === 'locked') return t('pair.locked', { seconds: wait.value });
+  return t('pair.failed', { error: e });
+});
+
+// Digits only, and send as soon as the PIN is complete — the keyboard on a
+// phone has no comfortable Enter, and the throttle makes guessing pointless.
+function onPinInput() {
+  pin.value = pin.value.replace(/\D+/g, '').slice(0, server.pinLength);
+  if (pin.value.length === server.pinLength) void submitPin();
+}
+
+async function submitPin() {
+  if (busy.value || wait.value > 0 || pin.value.length < server.pinLength) return;
+  busy.value = true;
+  try {
+    const ok = await server.pair(pin.value, deviceName.value.trim() || guessDeviceName());
+    pin.value = '';
+    if (!ok) {
+      startWait(server.pairRetryAfter || 0);
+      void nextTick(() => pinInput.value?.focus());
+    }
+  } finally {
+    busy.value = false;
+  }
+}
+
+watch(pairing, (shown) => {
+  if (!shown) return;
+  pin.value = '';
+  void nextTick(() => pinInput.value?.focus());
+}, { immediate: true });
 
 async function submit() {
   if (busy.value || !canSubmit.value) return;
@@ -206,6 +322,17 @@ function openServerSettings() {
   border-color: var(--color-accent, #0f62fe);
 }
 .lgn-field input:disabled { opacity: 0.6; }
+.lgn-pin {
+  font-size: 24px !important;
+  letter-spacing: 0.4em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (any-pointer: coarse) {
+  .lgn-field input { font-size: 16px; padding: 12px; }
+  .lgn-btn { min-height: 44px; font-size: 15px; }
+  .lgn-dialog { padding: 20px; }
+}
 .lgn-note {
   font-size: 11px;
   color: var(--color-text-secondary);

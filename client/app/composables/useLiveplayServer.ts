@@ -52,6 +52,21 @@ export interface MissingMediaEntry {
   mediaPath: string;
 }
 
+/** GET /api/remote: phone remote settings, for this machine's Settings pane. */
+export interface RemoteDevice { id: string; name: string; createdAt: number; lastUsedAt: number }
+export interface RemoteSettings {
+  enabled: boolean;
+  pin: string;
+  trustProxy: boolean;
+  allowedHosts: string[];
+  machineNames: string[];
+  port: number;
+  bind: string;
+  servesUi: boolean;
+  pausedFor: number;
+  devices: RemoteDevice[];
+}
+
 /** GET /api/outputs: the machine's logical-output map, plus the built-in names. */
 export interface OutputMapChannel { device: string; hwChannel: number }
 export interface OutputMapEntry   { name: string; channels: OutputMapChannel[] }
@@ -71,9 +86,46 @@ export function useLiveplayServer() {
   return _instance;
 }
 
+// True in a plain browser (a phone or tablet opening the page the server
+// serves for phone remote), false inside the desktop app.
+export const IN_BROWSER = typeof window !== 'undefined' && !(window as any).electronAPI;
+
+// Where a browser should look for the server: the page's own location, minus
+// the file name. The server serves the UI and the API from one origin, so this
+// is right whether the page came straight from it (http://192.168.1.20:4480/)
+// or through a reverse proxy that mounts it under a path
+// (https://venue.example/liveplay/). Null outside http(s), e.g. file://.
+export function pageServerBase(loc: Pick<Location, 'protocol' | 'origin' | 'pathname'> | undefined =
+  typeof window !== 'undefined' ? window.location : undefined): string | null {
+  if (!loc || !/^https?:$/.test(loc.protocol)) return null;
+  const dir = loc.pathname.replace(/[^/]*$/, '').replace(/\/+$/, '');
+  return loc.origin + dir;
+}
+
+// A name the desktop shows in its list of paired devices. Best effort and
+// never identifying beyond what the browser already says about itself.
+export function guessDeviceName(ua: string = typeof navigator !== 'undefined' ? navigator.userAgent : ''): string {
+  const os = /iPad/.test(ua) ? 'iPad'
+    : /iPhone/.test(ua) ? 'iPhone'
+    : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet')
+    : /Macintosh/.test(ua) ? 'Mac'
+    : /Windows/.test(ua) ? 'Windows'
+    : /Linux/.test(ua) ? 'Linux' : 'Browser';
+  const browser = /Edg\//.test(ua) ? 'Edge'
+    : /Firefox\//.test(ua) ? 'Firefox'
+    : /Chrome\//.test(ua) ? 'Chrome'
+    : /Safari\//.test(ua) ? 'Safari' : '';
+  return browser ? `${browser} on ${os}` : os;
+}
+
 function createClient() {
   // ---- Server URL config (persisted via localStorage) ---------------
-  const defaultUrl = (typeof window !== 'undefined' &&
+  // Desktop: the stored choice, else the local server. Browser: the server
+  // that served this page, always — the UI and the API share one origin, so a
+  // phone that scanned the QR code never types an address, and a stale stored
+  // address from another venue cannot point it somewhere else.
+  const defaultUrl = (IN_BROWSER && pageServerBase()) ||
+                     (typeof window !== 'undefined' &&
                       window.localStorage?.getItem('liveplay.serverUrl')) ||
                      'http://127.0.0.1:4480';
   const serverUrl = ref<string>(defaultUrl);
@@ -110,6 +162,19 @@ function createClient() {
   const needsSetup    = ref(false);
   const authError     = ref<string | null>(null);
   const authChecked   = ref(false);
+
+  // ---- Phone remote pairing -----------------------------------------
+  // While the server's phone remote is on, a browser on another device must
+  // pair with the PIN shown on the desktop before it may control anything.
+  // The device token it gets is stored and sent exactly like an account
+  // token (Authorization header, access_token on the socket), so nothing else
+  // in this file needs to know which kind it holds.
+  const remoteEnabled  = ref(false);
+  const needsPairing   = ref(false);
+  const pinLength      = ref(6);
+  const pairError      = ref<string | null>(null);
+  // Seconds until the server accepts another PIN from this device (lockout).
+  const pairRetryAfter = ref(0);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -165,7 +230,7 @@ function createClient() {
     // onopen by clearing the first-connect guard.
     hasEverConnected = false;
     disconnect();
-    void checkAuth().then(() => { if (!needsLogin.value) connect(); });
+    void checkAuth().then(() => { if (!needsLogin.value && !needsPairing.value) connect(); });
   }
 
   // ---- Reactive state -----------------------------------------------
@@ -344,7 +409,7 @@ function createClient() {
     // Without this the client would back off and retry forever against a 401,
     // which the operator sees as "the server is down" — the wrong diagnosis and
     // one no amount of waiting fixes. The login screen calls connect() again.
-    if (needsLogin.value) {
+    if (needsLogin.value || needsPairing.value) {
       reconnecting.value = false;
       clearConnectionLostTimer();
       return;
@@ -353,7 +418,7 @@ function createClient() {
     // expects. Ask, then come back — checkAuth() is the only thing that can
     // tell an unauthenticated server apart from an unreachable one.
     if (!authChecked.value) {
-      void checkAuth().then(() => { if (!needsLogin.value) connect(); });
+      void checkAuth().then(() => { if (!needsLogin.value && !needsPairing.value) connect(); });
       return;
     }
     try {
@@ -505,6 +570,7 @@ function createClient() {
           // buses_patched). Refetch so a strip's warn state clears without
           // needing a reload.
           if (payload.op === 'outputs_changed') void fetchBuses();
+          if (payload.op === 'remote_changed') remoteEnabled.value = !!payload.enabled;
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
           // when something actually migrated (a reload of an already-migrated
@@ -681,9 +747,14 @@ function createClient() {
       // keeping it would send a stale credential to a server that never asked.
       needsLogin.value = false;
       authUser.value   = null;
+      // …except a paired-device token, if phone remote is on: then the
+      // server's answer decides whether this browser must pair first.
+      await checkPairing();
       authChecked.value = true;
       return;
     }
+    remoteEnabled.value = false;
+    needsPairing.value  = false;
 
     if (!authToken.value) {
       needsLogin.value = true;
@@ -703,6 +774,55 @@ function createClient() {
       }
     } catch { /* network — same reasoning as above */ }
     authChecked.value = true;
+  }
+
+  // Does this browser need to pair? Only ever true in a browser on another
+  // device while the server's phone remote is on; the desktop app and this
+  // machine are never asked.
+  async function checkPairing(): Promise<void> {
+    try {
+      const res = await fetch(httpBase.value + '/api/remote/status', { headers: authHeader() });
+      if (!res.ok) throw new Error(String(res.status));
+      const s = await res.json();
+      remoteEnabled.value = !!s.enabled;
+      pinLength.value     = Number(s.pinLength) || 6;
+      needsPairing.value  = !!s.pairingRequired;
+    } catch {
+      // An older server without phone remote, or unreachable: nothing to pair.
+      remoteEnabled.value = false;
+      needsPairing.value  = false;
+    }
+  }
+
+  async function pair(pin: string, deviceName = guessDeviceName()): Promise<boolean> {
+    pairError.value = null;
+    try {
+      const res = await fetch(httpBase.value + '/api/remote/pair', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin, deviceName }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        pairRetryAfter.value = Number(body?.retryAfter) ||
+                               Number(res.headers.get('Retry-After')) || 0;
+        pairError.value = res.status === 429 ? 'locked'
+          : res.status === 401 ? 'wrong'
+          : (body?.error || String(res.status));
+        return false;
+      }
+      pairRetryAfter.value = 0;
+      storeToken(body.token || '');
+      needsPairing.value = false;
+      // The socket carries the credential in its URL: reopen it with it.
+      hasEverConnected = false;
+      disconnect();
+      connect();
+      return true;
+    } catch (e) {
+      pairError.value = String(e);
+      return false;
+    }
   }
 
   async function login(name: string, password: string): Promise<boolean> {
@@ -789,6 +909,14 @@ function createClient() {
     }
     // eslint-disable-next-line no-console
     console.log('[liveplay] rest headers:', res.status, res.statusText, 'for', url);
+    if (res.status === 401 && remoteEnabled.value && !authRequired.value) {
+      // Not an account problem: this browser's pairing was withdrawn (signed
+      // out on the desktop, or the pairing expired). Ask for the PIN again.
+      storeToken('');
+      needsPairing.value = true;
+      disconnect();
+      throw new Error('401 — pair this device');
+    }
     if (res.status === 401) {
       // The token expired, was revoked, or belongs to a server that has since
       // been re-provisioned. Whatever the cause, holding on to it only makes
@@ -918,9 +1046,13 @@ function createClient() {
       return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
     } catch { return false; }
   }
-  isLocalServer.value = urlLooksLocal(serverUrl.value);
+  isLocalServer.value = !IN_BROWSER && urlLooksLocal(serverUrl.value);
 
   async function refreshIsLocalServer(): Promise<void> {
+    // A browser has no native file dialogs, so "local" (which offers them) is
+    // never true for it — and behind a same-machine proxy the server's
+    // loopback test would say it is.
+    if (IN_BROWSER) { isLocalServer.value = false; return; }
     try {
       const r = await rest<{ clientIp: string; isLocal: boolean }>('/api/whoami');
       isLocalServer.value = !!r.isLocal;
@@ -1230,6 +1362,23 @@ function createClient() {
   // settings form that silently fails to save is worse than one that says it
   // could not, and the 403 a locked server answers with is a real answer the
   // pane renders rather than an error to hide.
+  // ---- Phone remote settings (this machine, or an administrator) -----
+  // The answer carries the PIN; the server only gives it to this computer
+  // (or an administrator), which is where the Settings pane runs.
+  async function fetchRemote(): Promise<RemoteSettings> {
+    return rest<RemoteSettings>('/api/remote');
+  }
+  async function patchRemote(patch: Partial<{ enabled: boolean; pin: string; trustProxy: boolean;
+                                              allowedHosts: string[] }>): Promise<RemoteSettings> {
+    return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+  async function revokeRemoteDevice(id: string): Promise<RemoteSettings> {
+    return rest<RemoteSettings>(`/api/remote/devices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+  async function revokeAllRemoteDevices(): Promise<RemoteSettings> {
+    return rest<RemoteSettings>('/api/remote/devices', { method: 'DELETE' });
+  }
+
   async function fetchServerConfig(): Promise<any> {
     return rest<any>('/api/server/config');
   }
@@ -1902,6 +2051,19 @@ function createClient() {
     login,
     setupFirstUser,
     logout,
+
+    // phone remote
+    remoteEnabled,
+    needsPairing,
+    pinLength,
+    pairError,
+    pairRetryAfter,
+    pair,
+    checkPairing,
+    fetchRemote,
+    patchRemote,
+    revokeRemoteDevice,
+    revokeAllRemoteDevices,
 
     // lifecycle
     connect,
