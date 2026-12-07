@@ -407,6 +407,336 @@
       "methods": [
         "GET"
       ],
+      "path": "/api/remote/status",
+      "title": "Read phone-remote status for this browser",
+      "category": "Server and authentication",
+      "auth": "Public",
+      "apiToken": "Yes",
+      "fields": [],
+      "request": null,
+      "response": {
+        "enabled": true,
+        "paired": false,
+        "pairingRequired": true,
+        "pinLength": 6
+      },
+      "notes": "Send the device token as Authorization: Bearer to learn whether it is still valid (paired). pairingRequired is true only while remote access is on, accounts are off, and the request carries a web Origin from another device without a valid device token. Never reveals the PIN.",
+      "errors": [],
+      "sourceLine": 2907
+    },
+    {
+      "methods": [
+        "POST"
+      ],
+      "path": "/api/remote/pair",
+      "title": "Pair a browser with the PIN",
+      "category": "Server and authentication",
+      "auth": "Public",
+      "apiToken": "Yes",
+      "fields": [
+        [
+          "pin",
+          "string",
+          "Yes",
+          "-",
+          "The PIN shown on the show computer (6–10 digits)."
+        ],
+        [
+          "deviceName",
+          "string",
+          "No",
+          "\"Phone\"",
+          "Shown in the list of paired devices; control characters removed, at most 64 characters."
+        ]
+      ],
+      "request": {
+        "pin": "482913",
+        "deviceName": "Safari on iPhone"
+      },
+      "response": {
+        "token": "lpd1_<id>.<secret>",
+        "device": {
+          "id": "d3f1c2",
+          "name": "Safari on iPhone"
+        }
+      },
+      "notes": "The token is returned once and stored only as a hash; present it as Authorization: Bearer (and access_token on /ws). Wrong PINs are throttled per address (5 failures, then 60 s, doubling to 15 min) and across all addresses (20 failures in 10 min pause pairing for 10 min). Behind a proxy on this machine, trustProxy keys the throttle on X-Forwarded-For. Broadcasts remote_changed on success.",
+      "errors": [
+        [
+          "403",
+          "remote access is off"
+        ],
+        [
+          "409",
+          "this server uses accounts: sign in instead"
+        ],
+        [
+          "400",
+          "expected JSON"
+        ],
+        [
+          "400",
+          "expected {\"pin\": \"…\"}"
+        ],
+        [
+          "400",
+          "too long"
+        ],
+        [
+          "401",
+          "wrong PIN (body carries retryAfter when this failure started a block)"
+        ],
+        [
+          "429",
+          "too many wrong PINs (Retry-After and retryAfter in seconds)"
+        ]
+      ],
+      "sourceLine": 2925
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/remote",
+      "title": "Read phone-remote settings",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [],
+      "request": null,
+      "response": {
+        "enabled": true,
+        "pin": "482913",
+        "trustProxy": false,
+        "allowedHosts": [],
+        "machineNames": [
+          "stage-pc"
+        ],
+        "port": 4480,
+        "bind": "0.0.0.0",
+        "servesUi": true,
+        "pausedFor": 0,
+        "devices": [
+          {
+            "id": "d3f1c2",
+            "name": "Safari on iPhone",
+            "createdAt": 1796000000,
+            "lastUsedAt": 1796003600
+          }
+        ]
+      },
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Includes the PIN, so it is never served to anyone else.",
+      "errors": [
+        [
+          "403",
+          "phone remote can only be set up on the computer running the server"
+        ]
+      ],
+      "sourceLine": 2975
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/remote",
+      "title": "Change phone-remote settings",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [
+        [
+          "enabled",
+          "boolean",
+          "No",
+          "false",
+          "Turn remote access on or off. Turning it on mints a PIN if there is none; off keeps the PIN and devices (refused while off)."
+        ],
+        [
+          "pin",
+          "string",
+          "No",
+          "-",
+          "6–10 digits, or \"rotate\" for a new random one. Does not sign out paired devices."
+        ],
+        [
+          "trustProxy",
+          "boolean",
+          "No",
+          "false",
+          "A reverse proxy on this machine sets X-Forwarded-For; key the PIN throttle on it."
+        ],
+        [
+          "allowedHosts",
+          "string[]",
+          "No",
+          "[]",
+          "Extra Host names to answer to while remote access is on (for a reverse proxy)."
+        ]
+      ],
+      "request": {
+        "enabled": true,
+        "pin": "rotate"
+      },
+      "response": {
+        "enabled": true,
+        "pin": "482913",
+        "trustProxy": false,
+        "allowedHosts": [],
+        "machineNames": [
+          "stage-pc"
+        ],
+        "port": 4480,
+        "bind": "0.0.0.0",
+        "servesUi": true,
+        "pausedFor": 0,
+        "devices": [
+          {
+            "id": "d3f1c2",
+            "name": "Safari on iPhone",
+            "createdAt": 1796000000,
+            "lastUsedAt": 1796003600
+          }
+        ]
+      },
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Every field is validated before anything changes. While remote access is on, any request whose Host is not an IP literal, localhost, this machine's name or an allowed host is refused with 403. Broadcasts remote_changed.",
+      "errors": [
+        [
+          "403",
+          "phone remote can only be set up on the computer running the server"
+        ],
+        [
+          "400",
+          "expected JSON"
+        ],
+        [
+          "400",
+          "expected an object"
+        ],
+        [
+          "400",
+          "enabled: expected a boolean"
+        ],
+        [
+          "400",
+          "trustProxy: expected a boolean"
+        ],
+        [
+          "400",
+          "pin: expected a string"
+        ],
+        [
+          "400",
+          "pin: 6 to 10 digits, or \"rotate\""
+        ],
+        [
+          "400",
+          "allowedHosts: expected an array"
+        ],
+        [
+          "400",
+          "allowedHosts: expected strings"
+        ],
+        [
+          "400",
+          "invalid value"
+        ],
+        [
+          "500",
+          "could not write remote-access.json"
+        ]
+      ],
+      "sourceLine": 2983
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/remote/devices/<string>",
+      "title": "Sign out one paired device",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [],
+      "request": null,
+      "response": {
+        "enabled": true,
+        "pin": "482913",
+        "trustProxy": false,
+        "allowedHosts": [],
+        "machineNames": [
+          "stage-pc"
+        ],
+        "port": 4480,
+        "bind": "0.0.0.0",
+        "servesUi": true,
+        "pausedFor": 0,
+        "devices": [
+          {
+            "id": "d3f1c2",
+            "name": "Safari on iPhone",
+            "createdAt": 1796000000,
+            "lastUsedAt": 1796003600
+          }
+        ]
+      },
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. The device's open sockets are closed on the next broadcast tick (policy close 1008). Broadcasts remote_changed.",
+      "errors": [
+        [
+          "403",
+          "phone remote can only be set up on the computer running the server"
+        ],
+        [
+          "404",
+          "no such device"
+        ]
+      ],
+      "sourceLine": 3038
+    },
+    {
+      "methods": [
+        "DELETE"
+      ],
+      "path": "/api/remote/devices",
+      "title": "Sign out every paired device",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [],
+      "request": null,
+      "response": {
+        "enabled": true,
+        "pin": "482913",
+        "trustProxy": false,
+        "allowedHosts": [],
+        "machineNames": [
+          "stage-pc"
+        ],
+        "port": 4480,
+        "bind": "0.0.0.0",
+        "servesUi": true,
+        "pausedFor": 0,
+        "devices": [
+          {
+            "id": "d3f1c2",
+            "name": "Safari on iPhone",
+            "createdAt": 1796000000,
+            "lastUsedAt": 1796003600
+          }
+        ]
+      },
+      "notes": "Only this machine (a loopback peer with a loopback Host and no forwarding headers) may manage phone remote while accounts are off; with accounts on, an administrator. A paired device never may. Broadcasts remote_changed.",
+      "errors": [
+        [
+          "403",
+          "phone remote can only be set up on the computer running the server"
+        ]
+      ],
+      "sourceLine": 3050
+    },
+    {
+      "methods": [
+        "GET"
+      ],
       "path": "/api/users",
       "title": "List accounts",
       "category": "Users and API tokens",
@@ -5584,7 +5914,7 @@
       "fields": [],
       "request": null,
       "response": "File bytes",
-      "notes": "Crow registers this automatically at run(): serves sanitized relative names from static/ under the process working directory. It is not the public docs website and is not checked by LivePlay fsRoots. Missing files return framework 404; MIME type is based on extension. Example: GET /static/example.txt returns its contents only if that file exists. HEAD follows GET without a response body.",
+      "notes": "Crow registers this automatically at run(): serves sanitized relative names from static/ under the process working directory. It is not the public docs website and is not checked by LivePlay fsRoots. Missing files return framework 404; MIME type is based on extension. Example: GET /static/example.txt returns its contents only if that file exists. HEAD follows GET without a response body. Separately, when the server was started with --web-root and phone remote is on, every other non-/api GET or HEAD serves the renderer build from that directory (single-page fallback to index.html, nothing outside the root); otherwise 404.",
       "errors": [
         [
           "404",
@@ -9827,6 +10157,25 @@
           "id": 3
         },
         "notes": "Direct reply to set_view, so a client can leave itself out of a list of operators to follow."
+      },
+      {
+        "op": "remote_changed",
+        "purpose": "Phone remote was switched, or a device paired or was signed out",
+        "fields": [
+          [
+            "enabled",
+            "boolean",
+            "Yes",
+            "-",
+            "Whether remote access is on. Managers re-read GET /api/remote; no secrets are broadcast."
+          ]
+        ],
+        "example": {
+          "type": "doc_patch",
+          "op": "remote_changed",
+          "enabled": true
+        },
+        "notes": ""
       }
     ]
   }
