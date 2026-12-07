@@ -48,6 +48,7 @@
         <SettingsPaneConnections v-else-if="section === 'connections'" />
         <SettingsPaneProject v-else-if="section === 'project'" />
         <SettingsPaneServer v-else-if="section === 'server'" />
+        <SettingsPaneRemote v-else-if="section === 'remote'" />
         <SettingsPaneUsers v-else-if="section === 'users'" />
         <SettingsPaneAbout v-else-if="section === 'about'" />
       </div>
@@ -65,6 +66,7 @@ import SettingsPaneSurfaces from './SettingsPaneSurfaces.vue';
 import SettingsPaneConnections from './SettingsPaneConnections.vue';
 import SettingsPaneProject from './SettingsPaneProject.vue';
 import SettingsPaneServer from './SettingsPaneServer.vue';
+import SettingsPaneRemote from './SettingsPaneRemote.vue';
 import SettingsPaneUsers from './SettingsPaneUsers.vue';
 import SettingsPaneAbout from './SettingsPaneAbout.vue';
 

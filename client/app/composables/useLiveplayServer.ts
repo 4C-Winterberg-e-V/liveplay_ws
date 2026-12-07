@@ -175,6 +175,9 @@ function createClient() {
   const pairError      = ref<string | null>(null);
   // Seconds until the server accepts another PIN from this device (lockout).
   const pairRetryAfter = ref(0);
+  // Bumped on every remote_changed broadcast, so the Settings pane re-reads
+  // the device list when a phone pairs (which does not change `enabled`).
+  const remoteRevision = ref(0);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -570,7 +573,10 @@ function createClient() {
           // buses_patched). Refetch so a strip's warn state clears without
           // needing a reload.
           if (payload.op === 'outputs_changed') void fetchBuses();
-          if (payload.op === 'remote_changed') remoteEnabled.value = !!payload.enabled;
+          if (payload.op === 'remote_changed') {
+            remoteEnabled.value = !!payload.enabled;
+            remoteRevision.value++;   // a device paired or was revoked, too
+          }
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
           // when something actually migrated (a reload of an already-migrated
@@ -2058,6 +2064,7 @@ function createClient() {
     pinLength,
     pairError,
     pairRetryAfter,
+    remoteRevision,
     pair,
     checkPairing,
     fetchRemote,
