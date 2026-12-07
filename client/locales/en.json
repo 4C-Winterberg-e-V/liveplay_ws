@@ -993,7 +993,9 @@
     "exitHint": "Hold to exit Show Mode",
     "noItems": "No items in this project",
     "holdToStop": "Hold to stop",
-    "holdToStopAll": "Hold to stop all"
+    "holdToStopAll": "Hold to stop all",
+    "follow": "Follow the show's Show Mode",
+    "followHelp": "On: this device enters and leaves Show Mode together with every other desk. Off: it keeps its own. Phones and tablets start with this off, in Show Mode."
   },
   "mixer": {
     "title": "Mixer",

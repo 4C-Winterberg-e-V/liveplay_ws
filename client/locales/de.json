@@ -993,7 +993,9 @@
     "exitHint": "Gedrückt halten, um den Show-Modus zu verlassen",
     "noItems": "Keine Elemente in diesem Projekt",
     "holdToStop": "Gedrückt halten zum Stoppen",
-    "holdToStopAll": "Gedrückt halten, um alles zu stoppen"
+    "holdToStopAll": "Gedrückt halten, um alles zu stoppen",
+    "follow": "Show Mode der Show folgen",
+    "followHelp": "An: Dieses Gerät wechselt zusammen mit allen anderen Plätzen in den Show Mode und zurück. Aus: Es behält seinen eigenen. Handys und Tablets starten mit „Aus“, im Show Mode."
   },
   "mixer": {
     "title": "Mixer",

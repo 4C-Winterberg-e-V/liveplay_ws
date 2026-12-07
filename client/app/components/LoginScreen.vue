@@ -138,7 +138,8 @@
 </template>
 
 <script setup lang="ts">
-import { IN_BROWSER, guessDeviceName } from '~/composables/useLiveplayServer';
+import { IN_BROWSER } from '~/composables/useLiveplayServer';
+import { guessDeviceName } from '~/utils/phoneRemote';
 
 const { t } = useLocalization();
 const server = useLiveplayServer();
