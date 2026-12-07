@@ -146,7 +146,7 @@
           {{ mode === 'remote'
               ? t('welcome.connectedTo', { url: serverUrlDisplay })
               : t('welcome.connectedLocal') }}
-          <button class="link-button" @click="changeMode">{{ t('welcome.changeMode') }}</button>
+          <button v-if="!inBrowser" class="link-button" @click="changeMode">{{ t('welcome.changeMode') }}</button>
         </p>
         <div class="welcome-actions">
           <button class="welcome-button primary" @click="handleNewProject">
@@ -230,10 +230,17 @@
 <script setup lang="ts">
 import { version as buildVersion } from '~~/package.json';
 import ServerFilePickerModal from './ServerFilePickerModal.vue';
+import { IN_BROWSER } from '~/composables/useLiveplayServer';
 
 const { createNewProject, openProject, tryRejoinExistingProject } = useProject();
 const { t } = useLocalization();
 const server = useLiveplayServer();
+
+// A phone or tablet opened the page the server served: there is exactly one
+// server (the one that served it), so the local/remote choice and discovery
+// make no sense. It goes straight to the project stage and joins the show the
+// moment the socket is up — which, on a fresh phone, is after pairing.
+const inBrowser = IN_BROWSER;
 
 // Three-stage flow: mode picker → (optional remote address) → project picker.
 type Stage = 'mode' | 'remote' | 'project';
@@ -300,6 +307,18 @@ const pickerIntent        = ref<'new' | 'open'>('open');
 // shows the real number rather than a constant nobody remembers to bump.
 const appVersion = ref<string>(buildVersion);
 onMounted(async () => {
+  if (inBrowser) {
+    mode.value = 'remote';
+    stage.value = 'project';
+    watch(() => server.connected, async (up) => {
+      if (up && !connecting.value) {
+        connecting.value = true;
+        try { await tryRejoinExistingProject(); } finally { connecting.value = false; }
+      }
+    }, { immediate: true });
+    return;
+  }
+
   if (import.meta.client && (window as any).electronAPI?.getAppVersion) {
     appVersion.value = await (window as any).electronAPI.getAppVersion();
   }

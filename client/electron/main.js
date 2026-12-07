@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu, protocol, screen } = r
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 const { spawn, exec } = require('child_process');
 const express = require('express');
 const youtubesearchapi = require('youtube-search-api');
@@ -607,6 +608,11 @@ async function startLiveplayServer() {
     '--port',    String(cfg.localPort),
     '--pidfile', lockPath,
   ];
+  // Phone remote: the server hands this same renderer to a phone, so it needs
+  // to know where the build is. Serving it is still off until the operator
+  // turns phone remote on in Settings.
+  const webRoot = webUiRoot();
+  if (webRoot) serverArgs.push('--web-root', webRoot);
   try {
     if (silent) {
       // No console or Terminal window: the server puts its own icon in the
@@ -787,6 +793,36 @@ function notifyServerStateChange() {
 }
 
 // IPC: renderer reads/writes config and queries state.
+// The built renderer, as a directory the server process can read. Packaged, it
+// is unpacked beside app.asar (see asarUnpack in package.json): the server is
+// a separate program and cannot see inside the archive. Null when there is no
+// build (a dev session on the Nuxt dev server), in which case the server just
+// does not serve a UI.
+function webUiRoot() {
+  const dir = path.join(__dirname, '..', '.output', 'public')
+    .replace(/app\.asar(?=[\\/])/, 'app.asar.unpacked');
+  try {
+    return fs.existsSync(path.join(dir, 'index.html')) ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+// This computer's LAN addresses, for the phone-remote QR code. IPv4 only and
+// no loopback or link-local: those are not addresses a phone on the venue
+// Wi-Fi can reach.
+ipcMain.handle('liveplay-server:lan-addresses', () => {
+  const out = [];
+  for (const [name, list] of Object.entries(os.networkInterfaces())) {
+    for (const a of list || []) {
+      if (a.internal || a.family !== 'IPv4' && a.family !== 4) continue;
+      if (a.address.startsWith('169.254.')) continue;
+      out.push({ interface: name, address: a.address });
+    }
+  }
+  return out;
+});
+
 ipcMain.handle('liveplay-server:get-config', () => ({ ...readLiveplayConfig(), launchedSilent }));
 
 ipcMain.handle('liveplay-server:set-config', async (_e, incoming) => {

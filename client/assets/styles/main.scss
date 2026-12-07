@@ -136,6 +136,19 @@ body,
   overflow: hidden;
 }
 
+// Phones and small tablets (html.is-compact, set by useCompactLayout). The
+// dynamic viewport height follows a browser's collapsing toolbar, so the tab
+// bar is never pushed under it; no rubber-band scrolling of the whole app, no
+// grey flash on tap, and form fields at 16px so iOS does not zoom into them.
+html.is-compact {
+  &, body, #__nuxt { height: 100dvh; }
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  input, select, textarea { font-size: max(16px, 1em); }
+}
+
 body {
   font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-size: 14px;
