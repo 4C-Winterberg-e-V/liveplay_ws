@@ -819,6 +819,11 @@ const handleDrop = async (e: DragEvent) => {
   background-color: var(--color-surface);
 }
 
+html.is-compact .playlist-header {
+  height: 44px;
+  padding: 0 var(--spacing-md);
+}
+
 .playlist-header h2 {
   font-size: 18px;
   font-weight: 600;

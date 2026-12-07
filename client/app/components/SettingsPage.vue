@@ -137,6 +137,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true));
   border-bottom: 1px solid var(--color-border);
   flex: 0 0 auto;
 }
+/* Phone: clear of the notch and the home indicator (viewport-fit=cover). */
+html.is-compact .settings-page-header {
+  padding-top: calc(env(safe-area-inset-top) + 10px);
+  padding-bottom: 10px;
+}
+html.is-compact .settings-page-body { padding-bottom: env(safe-area-inset-bottom); }
+html.is-compact .close-x { min-width: 44px; min-height: 44px; }
+
 .settings-page-header h2 {
   margin: 0;
   font-size: 18px;
