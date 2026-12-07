@@ -131,6 +131,10 @@ std::string client_key(std::string_view peer_ip, std::string_view x_forwarded_fo
 // desktop app's own pages send, so they are not counted as a browser here.
 bool is_web_origin(std::string_view origin);
 
+// This computer's own names (its hostname, and the short form when the
+// hostname carries a domain), for host_allowed().
+std::vector<std::string> machine_names();
+
 // Is the Origin the page this server served (same scheme-less host:port as
 // the Host header)? Used so a pinned corsOrigin does not lock out phones.
 bool is_same_origin(std::string_view origin, std::string_view host_header);

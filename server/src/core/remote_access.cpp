@@ -9,8 +9,11 @@
 #include <fstream>
 #include <system_error>
 
+#include <cstdlib>
+
 #if !defined(_WIN32)
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace liveplay::core {
@@ -227,6 +230,25 @@ std::string client_key(std::string_view peer_ip, std::string_view xff, bool trus
     return lower(peer_ip);
 }
 
+std::vector<std::string> machine_names() {
+    std::string name;
+#if defined(_WIN32)
+    // The NetBIOS name, which is also what Windows answers to on the LAN.
+    // Read from the environment to keep <windows.h> out of this file.
+    if (const char* v = std::getenv("COMPUTERNAME")) name = v;
+#else
+    char buf[256] = {0};
+    if (::gethostname(buf, sizeof(buf) - 1) == 0) name = buf;
+#endif
+    std::vector<std::string> out;
+    name = lower(trim(name));
+    if (name.empty()) return out;
+    out.push_back(name);
+    if (const auto dot = name.find('.'); dot != std::string::npos && dot > 0)
+        out.push_back(name.substr(0, dot));
+    return out;
+}
+
 bool is_web_origin(std::string_view origin) {
     const std::string o = lower(trim(origin));
     return o.rfind("http://", 0) == 0 || o.rfind("https://", 0) == 0;
@@ -278,7 +300,7 @@ void RemoteAccess::set_path(fs::path p) {
 
 bool RemoteAccess::load() {
     std::lock_guard lock{mutex_};
-    if (path_.empty()) return false;
+    if (path_.empty()) return true;            // in memory only: nothing to read
     std::error_code ec;
     if (!fs::exists(path_, ec)) return true;   // never configured: defaults
     try {

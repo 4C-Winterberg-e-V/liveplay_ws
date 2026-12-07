@@ -285,6 +285,10 @@ static void test_hosts() {
     check("a look-alike suffix is refused", !host_allowed("studio-mac.evil.com", machine, extra));
     check("a malformed bracket is refused", !host_allowed("[fe80::1", machine, extra));
     check("999.1.1.1 is a name, not an IP", !is_ip_literal("999.1.1.1"));
+    const auto own = machine_names();
+    check("this machine has a name", !own.empty() && !own[0].empty());
+    check("this machine's own name is allowed",
+          own.empty() || host_allowed(own[0] + ":4480", own, {}));
 
     check("host_without_port strips port", host_without_port("A.b:80") == "a.b");
     check("host_without_port v6", host_without_port("[::1]:4480") == "::1");
