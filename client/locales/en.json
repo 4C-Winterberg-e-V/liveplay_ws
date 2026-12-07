@@ -501,7 +501,7 @@
     "wrongWait": "That PIN is not right. Too many tries: wait {seconds} s.",
     "locked": "Too many wrong PINs. Try again in {seconds} s.",
     "failed": "Pairing failed: {error}",
-    "hint": "On the show computer: Settings → Phone remote. The PIN is never part of the link or the QR code."
+    "hint": "On the show computer: Settings → Phone Remote. The PIN is never part of the link or the QR code."
   },
   "remote": {
     "intro": "Run the show from a phone or tablet on the same network. The phone opens this server's address in its browser and pairs once with the PIN.",
