@@ -89,6 +89,18 @@ Allow these through the server computer's firewall when using remote control. Di
 
 These interfaces carry control and state, not streamed audio. The server uses plain HTTP/WebSocket; use it on a trusted network. A local-only standalone server can bind to `127.0.0.1`.
 
+### Phone remote
+
+A phone or tablet can run the show from its browser, with no app to install. Phone remote is **off** until it is switched on, on the show computer, under **Settings → Phone Remote**:
+
+1. Switch on **Allow phones and tablets to control this show**. The server must listen on the network (not `127.0.0.1` only).
+2. On the phone, scan the QR code or open the address shown (port 4480, same network).
+3. Enter the PIN shown in Settings. The phone is remembered until you sign it out there.
+
+The QR code carries only the address, never the PIN. Wrong PINs lock that phone out for a minute, doubling up to 15 minutes, and too many wrong PINs from anywhere pause pairing for ten minutes. While phone remote is on, the server answers only to its IP addresses, its own machine names and the hosts you allow, which shuts out DNS rebinding. Changing the PIN doesn't sign out paired phones; **Sign out all** does. When the server uses accounts, phones sign in with an account instead of a PIN.
+
+On a phone the window shows one pane at a time, with GO and Stop at the bottom and tabs to switch between the playlist, cart and mixer. Each device keeps its own Show Mode unless **Follow the show's Show Mode** is ticked under Appearance. The page can be added to the home screen. Behind a reverse proxy, add its host name under **Behind a Reverse Proxy → Extra host names**, and tick **A proxy on this computer sets X-Forwarded-For** if it runs on the same computer.
+
 ## Troubleshooting
 
 | Symptom | Check |
