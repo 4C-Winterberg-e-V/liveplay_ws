@@ -977,6 +977,10 @@ export const useProject = () => {
       cartPages:      header.cartPages?.length ? header.cartPages : undefined,
       cartPinnedKeys: header.cartPinnedKeys ?? undefined,
       tabLimits:      header.tabLimits ?? undefined,
+      // Same rule as eventConnections: undefined, never a default, while the
+      // server hasn't said, so a save can't send an empty layout over it.
+      remote:         header.remote && typeof header.remote === 'object' ? header.remote : undefined,
+      remoteLimits:   header.remoteLimits ?? undefined,
       theme:          header.theme,
       createdAt:      header.createdAt ?? new Date().toISOString(),
       lastModified:   header.lastModified ?? new Date().toISOString(),
@@ -1094,6 +1098,9 @@ export const useProject = () => {
       ...(Array.isArray(currentProject.value.eventConnections)
         ? { eventConnections: toJSON(currentProject.value.eventConnections) }
         : {}),
+      // The Remote layout, the same way: its own route, carried because this
+      // snapshot replaces the document (a server that restarted gets it back).
+      ...(currentProject.value.remote ? { remote: toJSON(currentProject.value.remote) } : {}),
       createdAt:     currentProject.value.createdAt,
       lastModified:  currentProject.value.lastModified,
     };
@@ -2056,6 +2063,15 @@ export const useProject = () => {
           case 'event_fired':
             // Handled in useEvents (feedback only, nothing in the document).
             break;
+          case 'remote_changed': {
+            // Every client, the one that saved included, adopts the server's
+            // cleaned layout: it is what the next whole-document save carries.
+            if (patch.remote && typeof patch.remote === 'object') p.remote = patch.remote;
+            break;
+          }
+          case 'remote_levels':
+            // Handled in useRemote (live fader values, nothing in the document).
+            break;
           case 'tabs_changed': {
             // Our own edit is still waiting to go: this echo is older than
             // what's on screen, and would rewind it.
@@ -2413,7 +2429,7 @@ export const useProject = () => {
         // Only push the whole document for these rare fields. The cost is
         // acceptable here precisely because the trigger fires rarely.
         const doc: any = toJSON(p);
-        for (const key of ['playlistTabs', 'cartPages', 'eventConnections', 'cartSlotKeys', 'cartPinnedKeys']) {
+        for (const key of ['playlistTabs', 'cartPages', 'eventConnections', 'cartSlotKeys', 'cartPinnedKeys', 'remote', 'remoteLimits']) {
           delete doc[key];
         }
         try { await server().replaceProjectDocument(doc); }
