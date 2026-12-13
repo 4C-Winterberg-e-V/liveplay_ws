@@ -16,6 +16,7 @@
 #endif
 
 #include "liveplay/net/control_server.hpp"
+#include "liveplay/core/remote_controls.hpp"
 #include "liveplay/logger.hpp"
 #include "liveplay/meta/metadata.hpp"
 #include "liveplay/meta/waveform.hpp"
@@ -35,6 +36,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdlib>
 #include <cstring>
@@ -236,6 +238,11 @@ struct ControlServer::Impl {
         // or empty. View state (D17 allows it, like the meter rate): each
         // operator can look at a different bus.
         std::string   analyser_bus;
+
+        // A Remote pane is open in this connection's window: the server reads
+        // the level controls back from their devices while any is (U2-style
+        // view state, counted in RemoteLevels and given back on close).
+        bool          remote_watch = false;
     };
     struct WebSocketAuth {
         core::UserStore::Principal principal;
@@ -1024,6 +1031,14 @@ void AuthGuard::before_handle(crow::request& req, crow::response& res, context& 
             res.end();
             return;
         }
+        // The Remote layout says what the show sends to which connection, as
+        // the cues' events do (R2-09). A token may press its buttons and move
+        // its faders, not rewire them.
+        if (path == "/api/project/remote") {
+            res = json_err(403, "API tokens can't change the Remote layout");
+            res.end();
+            return;
+        }
     }
 
     if (principal->is_api()) {
@@ -1094,6 +1109,10 @@ bool ControlServer::start() {
     state_.set_connections_broadcaster([this](const json& connections) {
         broadcast_event_connections(connections);
     });
+    // The Remote pane's faders: a hand on one, or the desk moving under it.
+    state_.set_remote_levels_broadcaster([this](const json& frame) {
+        broadcast_doc_patch(frame);
+    });
 
     // Fan out every "Up Next" change — whether requested by a client or armed
     // by the server itself (#28 auto-cue / first-item / end-of-list wrap) — so
@@ -1141,6 +1160,8 @@ bool ControlServer::start() {
 
 void ControlServer::stop() {
     if (!running_.exchange(false)) return;
+    // Its threads outlive this server (they're the project's), and broadcast here.
+    state_.set_remote_levels_broadcaster(nullptr);
     impl_->app.stop();
     {
         std::lock_guard lock{impl_->waveform_q_mutex};
@@ -1864,6 +1885,9 @@ struct SessionOps {
     std::function<std::size_t(std::size_t)>        set_meter_hz;
     std::function<std::uint64_t(const std::string&, const std::string&)> set_view;
     std::function<void(const std::string&)>        set_analyser;
+    // Open (true) or close (false) this connection's Remote pane; returns the
+    // full remote_levels frame on open, null otherwise.
+    std::function<json(bool)>                      set_remote_watch;
 };
 
 static std::string handle_ws_message(crow::websocket::connection& conn,
@@ -2239,6 +2263,29 @@ static std::string handle_ws_message(crow::websocket::connection& conn,
                     {"type", "doc_patch"}, {"op", "bus_pfl_changed"},
                     {"id", busId}, {"pfl", pfl},
                 });
+            }
+        }
+        else if (type == "remote_level") {
+            // A Remote fader or its mute: { controlId, db?, muted? }. Handed
+            // to RemoteLevels' writer and answered at once; every pane hears
+            // the result as remote_levels.
+            const std::string id = j.value("controlId", "");
+            if (id.empty())
+                return json({{"type", "error"}, {"message", "remote_level: missing controlId"}}).dump();
+            std::optional<double> db;
+            std::optional<bool> muted;
+            if (j.contains("db") && j["db"].is_number()) db = j["db"].get<double>();
+            if (j.contains("muted") && j["muted"].is_boolean()) muted = j["muted"].get<bool>();
+            if (!db && !muted)
+                return json({{"type", "error"}, {"message", "remote_level: nothing to set"}}).dump();
+            state.set_remote_level(id, db, muted);
+        }
+        else if (type == "remote_watch") {
+            // { on }: this window opened or closed its Remote pane.
+            if (session.set_remote_watch) {
+                const bool on = j.contains("on") && j["on"].is_boolean() && j["on"].get<bool>();
+                const json frame = session.set_remote_watch(on);
+                if (frame.is_object()) return frame.dump();
             }
         }
         else if (type == "ping") {
@@ -3791,6 +3838,26 @@ void ControlServer::install_routes() {
             } catch (const std::exception& e) { return json_err(400, e.what()); }
         });
 
+    // The Remote pane's layout (liveplay/core/remote_controls.hpp): its own
+    // route, like the cart keys, so one operator's change reaches every client
+    // at once and another client's save can't undo it.
+    CROW_ROUTE(app, "/api/project/remote").methods(crow::HTTPMethod::Get)
+        ([this]{ return json_ok(state_.remote_layout()); });
+    CROW_ROUTE(app, "/api/project/remote").methods(crow::HTTPMethod::Put)
+        ([this](const crow::request& req){
+            try {
+                const auto body = json::parse(req.body);
+                if (!body.is_object()) return json_err(400, "expected an object");
+                if (body.contains("controls") && !body["controls"].is_array())
+                    return json_err(400, "'controls' must be an array");
+                const json stored = state_.set_remote_layout(body);
+                broadcast_doc_patch(json{
+                    {"type", "doc_patch"}, {"op", "remote_changed"}, {"remote", stored},
+                });
+                return json_ok(stored);
+            } catch (const std::exception& e) { return json_err(400, e.what()); }
+        });
+
     CROW_ROUTE(app, "/api/master/ceiling").methods(crow::HTTPMethod::Post)
         ([this](const crow::request& req){
             try {
@@ -4799,6 +4866,47 @@ void ControlServer::install_routes() {
                     if (!r.auth.empty()) out["auth"] = r.auth;
                     return out;
                 });
+            } catch (const std::exception& e) { return json_err(400, e.what()); }
+        });
+
+    // Press a Remote button: its steps, in order, now. { ok, error? }, or
+    // { pending, jobId } while a step waits on its device.
+    CROW_ROUTE(app, "/api/remote/controls/<string>/fire").methods(crow::HTTPMethod::Post)
+        ([this, run_slow](const std::string& id) {
+            if (!core::remote::find_control(state_.remote_layout(), id))
+                return json_err(404, "no such control");
+            return run_slow([this, id] {
+                const auto r = state_.fire_remote(id);
+                json out{{"ok", r.ok}};
+                if (!r.ok) out["error"] = r.error;
+                return out;
+            });
+        });
+
+    // Move a Remote fader from a script or a control surface: { db?, muted? }.
+    // The same path as the pane's own WebSocket message; answered at once.
+    CROW_ROUTE(app, "/api/remote/controls/<string>/level").methods(crow::HTTPMethod::Post)
+        ([this](const crow::request& req, const std::string& id) {
+            try {
+                const auto body = json::parse(req.body);
+                std::optional<double> db;
+                std::optional<bool> muted;
+                if (body.contains("db")) {
+                    if (!body["db"].is_number()) return json_err(400, "'db' must be a number");
+                    db = body["db"].get<double>();
+                    if (!std::isfinite(*db)) return json_err(400, "'db' must be a number");
+                }
+                if (body.contains("muted")) {
+                    if (!body["muted"].is_boolean()) return json_err(400, "'muted' must be true or false");
+                    muted = body["muted"].get<bool>();
+                }
+                if (!db && !muted) return json_err(400, "give 'db', 'muted' or both");
+                const auto layout = state_.remote_layout();
+                const json* control = core::remote::find_control(layout, id);
+                if (!control) return json_err(404, "no such control");
+                if (control->value("kind", "") != "level") return json_err(400, "this control isn't a fader");
+                state_.set_remote_level(id, db, muted);
+                return json_ok(json{{"ok", true}});
             } catch (const std::exception& e) { return json_err(400, e.what()); }
         });
 
@@ -6074,6 +6182,8 @@ void ControlServer::install_routes() {
               std::uint64_t id = 0;
               if (auto it = impl_->ws_clients.find(&conn); it != impl_->ws_clients.end()) {
                   id = it->second.id;
+                  // A window closed with its Remote pane open stops counting.
+                  if (it->second.remote_watch) state_.watch_remote_levels(false);
                   impl_->ws_clients.erase(it);
               }
               Logger::info("WS client #{} disconnected ({}); {} remaining",
@@ -6115,6 +6225,20 @@ void ControlServer::install_routes() {
                       it->second.analyser_bus = bus;
                   }
                   refresh_analyser_taps();
+              };
+              session.set_remote_watch = [this, &conn](bool on) -> json {
+                  // Under ws_mutex, as onclose's give-back is: the count can't
+                  // see this connection's close before its open. RemoteLevels'
+                  // lock is a leaf, so taking it here is safe.
+                  std::lock_guard lock{impl_->ws_mutex};
+                  auto it = impl_->ws_clients.find(&conn);
+                  if (it == impl_->ws_clients.end()) return nullptr;
+                  // Counted once per connection, however often it says so.
+                  if (it->second.remote_watch != on) {
+                      it->second.remote_watch = on;
+                      return state_.watch_remote_levels(on);
+                  }
+                  return on ? state_.remote_levels_snapshot() : json(nullptr);
               };
               session.set_meter_hz = [this, &conn](std::size_t hz) -> std::size_t {
                   // Clamped to what the server actually ticks at: the loop is
