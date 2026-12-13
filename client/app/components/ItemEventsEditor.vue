@@ -10,7 +10,7 @@
       <p>{{ t('events.unsupported') }}</p>
     </div>
 
-    <div v-else-if="!(duration > 0)" class="ev-message">
+    <div v-else-if="!isAction && !(duration > 0)" class="ev-message">
       <span class="material-symbols-rounded" aria-hidden="true">pending</span>
       <p>{{ t('properties.loadingAudioData') }}</p>
     </div>
@@ -22,6 +22,15 @@
       <div class="tl-main">
         <div class="tl-toolbar">
           <Btn
+            v-if="isAction"
+            icon="add"
+            :text="t('events.addAction')"
+            :title="t('events.addActionHint')"
+            :disabled="plugins.length === 0"
+            @click="addEvent('time')"
+          />
+          <Btn
+            v-else
             icon="add_location_alt"
             :text="t('events.addEvent')"
             :title="t('events.addEventHint')"
@@ -29,6 +38,7 @@
             @click="addEvent('time')"
           />
           <select
+            v-if="!isAction"
             class="ev-select ev-add-trigger"
             value=""
             :disabled="plugins.length === 0"
@@ -49,7 +59,16 @@
 
           <span class="tl-toolbar-spacer" />
 
+          <!-- An action: fire the whole cart from here, as its button does. -->
+          <Btn
+            v-if="isAction"
+            icon="bolt"
+            :text="t('cart.fireAction')"
+            :disabled="events.length === 0"
+            @click="fireItem(item)"
+          />
           <TimelineCursorTools
+            v-else
             :item-uuid="item.uuid"
             :cursor="cursor"
             :fallback="inPoint"
@@ -64,6 +83,7 @@
              are elements on top, so dragging one never repaints thousands of
              peaks. -->
         <div
+          v-if="!isAction"
           ref="timelineEl"
           class="ev-timeline tl-timeline"
           :class="{ panning: panning }"
@@ -140,14 +160,14 @@
           </div>
         </div>
 
-        <TimelineNav :view="view" />
+        <TimelineNav v-if="!isAction" :view="view" />
 
         <!-- The list. One row is in the tab order at a time (the selected
              one, else the first); the arrows move between them, Delete
              removes the focused one (with Undo below). -->
         <div class="ev-list-col">
           <div ref="listEl" class="ev-list" role="listbox" :aria-label="t('events.tab')">
-            <p v-if="sortedEvents.length === 0" class="ev-empty">{{ t('events.noEvents') }}</p>
+            <p v-if="sortedEvents.length === 0" class="ev-empty">{{ isAction ? t('events.noActions') : t('events.noEvents') }}</p>
             <div
               v-for="ev in sortedEvents"
               :key="ev.id"
@@ -166,7 +186,8 @@
               @focus="selectedId = ev.id"
               @keydown="onRowKeydown($event, ev)"
             >
-              <span class="ev-when" :class="{ 'ev-when--chip': ev.trigger !== 'time' }">
+              <span v-if="isAction" class="ev-when ev-when--chip">{{ delayLabel(ev) }}</span>
+              <span v-else class="ev-when" :class="{ 'ev-when--chip': ev.trigger !== 'time' }">
                 {{ ev.trigger === 'time' ? formatEventTime(ev.time) : triggerLabel(ev.trigger) }}
               </span>
               <input
@@ -246,7 +267,38 @@
             </label>
           </div>
 
-          <section class="insp-group">
+          <!-- An action fires on the press: all there is to set is how long
+               after it. -->
+          <section v-if="isAction" class="insp-group">
+            <h4 class="insp-heading">{{ t('events.groupWhen') }}</h4>
+            <div class="insp-row">
+              <div class="insp-field">
+                <label class="insp-label" for="ev-delay">
+                  {{ t('events.actionDelay') }}
+                  <FieldHelp :text="t('events.actionDelayHelp')" />
+                </label>
+                <div class="ev-input-with-btn">
+                  <input
+                    id="ev-delay"
+                    class="insp-input insp-time ev-time-input"
+                    type="number"
+                    min="0"
+                    :max="MAX_ACTION_DELAY"
+                    step="0.1"
+                    :value="selected.trigger === 'time' ? selected.time ?? 0 : 0"
+                    @keydown.enter="($event.target as HTMLInputElement).blur()"
+                    @change="onDelayInput(selected, $event)"
+                  />
+                  <span class="ev-unit">s</span>
+                </div>
+              </div>
+            </div>
+            <p v-if="selected.trigger !== 'time' && selected.trigger !== 'start'" class="ev-help ev-help--warn">
+              {{ t('events.actionTriggerIgnored', { trigger: triggerLabel(selected.trigger) }) }}
+            </p>
+          </section>
+
+          <section v-else class="insp-group">
             <h4 class="insp-heading">{{ t('events.groupWhen') }}</h4>
             <div class="insp-row">
               <div class="insp-field">
@@ -462,7 +514,7 @@
 // any other field — the parent's save path diffs it to the server — so every
 // connected client sees the same events.
 import { v4 as uuidv4 } from 'uuid';
-import type { AudioItem } from '~/types/project';
+import type { ActionItem, AudioItem } from '~/types/project';
 import type { EventPreset, EventTrigger, FieldSchema, ItemEvent, PluginSchema } from '~/types/events';
 import { EVENT_TRIGGERS } from '~/types/events';
 import {
@@ -491,7 +543,17 @@ import SchemaForm from './SchemaForm.vue';
 import TimelineCursorTools from './TimelineCursorTools.vue';
 import TimelineNav from './TimelineNav.vue';
 
-const props = defineProps<{ item: AudioItem }>();
+// A cue, or an action cart (ActionItem in types/project.ts). An action has no
+// file: no timeline, no trigger to choose (all fire on the press), and `time`
+// is a delay after the press. The rest of the tab (the list, the command, its
+// connection and preset, Test) is the same for both.
+const props = defineProps<{ item: AudioItem | ActionItem }>();
+const isAction = computed(() => props.item.type === 'action');
+// The cue's own fields, for the timeline. An action has none of them: they
+// read as absent, and nothing that uses them is shown for one.
+const cueItem = computed(() => props.item as AudioItem);
+// Longest delay an action may have: the server's cap too (fire_action_item).
+const MAX_ACTION_DELAY = 3600;
 // The parent's save path (handleSave in PropertiesPanel).
 const emit = defineEmits<{ change: [] }>();
 
@@ -508,11 +570,12 @@ const NON_TIME_TRIGGERS: EventTrigger[] = ['start', 'pause', 'resume', 'end'];
 const triggerLabel = (trig: EventTrigger) => t(`events.trigger.${trig}`);
 
 // ---- the item's timeline --------------------------------------------------
-const duration = computed(() => props.item.duration || props.item.waveform?.duration || 0);
-const inPoint = computed(() => props.item.inPoint || 0);
-const outPoint = computed(() => props.item.outPoint || duration.value);
+const duration = computed(() => cueItem.value.duration || cueItem.value.waveform?.duration || 0);
+const inPoint = computed(() => cueItem.value.inPoint || 0);
+const outPoint = computed(() => cueItem.value.outPoint || duration.value);
 
-const clampTime = (s: number) => Math.min(Math.max(0, s), duration.value);
+const clampTime = (s: number) =>
+  Math.min(Math.max(0, s), isAction.value ? MAX_ACTION_DELAY : duration.value);
 // Millisecond resolution is what the editor shows; finer only adds noise to
 // the saved file and to every diff.
 const roundTime = (s: number) => Math.round(s * 1000) / 1000;
@@ -529,9 +592,9 @@ const pct = (s: number) =>
 watch(() => props.item.uuid, () => view.fit());
 // The frame only once there is a timeline to put in it; the messages before
 // that are centred on their own.
-const ready = computed(() => pluginsStatus.value !== 'unsupported' && duration.value > 0);
+const ready = computed(() => pluginsStatus.value !== 'unsupported' && (isAction.value || duration.value > 0));
 const isOutside = (s: number | undefined) =>
-  typeof s === 'number' && (s < inPoint.value - 0.0005 || s > outPoint.value + 0.0005);
+  !isAction.value && typeof s === 'number' && (s < inPoint.value - 0.0005 || s > outPoint.value + 0.0005);
 
 // Same source as the trimmer's playhead: the server's absolute file position
 // when it sends one, so it lines up with times on this same file timeline.
@@ -586,11 +649,11 @@ onMounted(() => { void refreshPlugins(); });
 
 // ---- fades, as the server plays them ------------------------------------
 // Mirrors play_item: a loop arms no crossfade, and Start Next supersedes it.
-const looping = computed(() => props.item.endBehavior?.action === 'loop');
+const looping = computed(() => cueItem.value.endBehavior?.action === 'loop');
 const startNextOn = computed(() =>
-  !looping.value && !!props.item.startNextEnabled && (props.item.startNextTime ?? 0) > 0);
+  !looping.value && !!cueItem.value.startNextEnabled && (cueItem.value.startNextTime ?? 0) > 0);
 const crossFadeSec = computed(() =>
-  looping.value || startNextOn.value ? 0 : Math.max(0, props.item.crossFade || 0));
+  looping.value || startNextOn.value ? 0 : Math.max(0, cueItem.value.crossFade || 0));
 // "On end" fires when the cue hands over: at the start of its crossfade, not
 // at the out point (the sequencer retires it there).
 const endFireTime = computed(() =>
@@ -774,7 +837,9 @@ function addEvent(trigger: EventTrigger) {
   if (!d) return;
   // At the cursor, else where the cue actually starts playing: an event at
   // 0 on a trimmed cue would sit in the shaded region and never fire.
-  const time = trigger === 'time' ? roundTime(clampTime(cursor.value ?? inPoint.value)) : undefined;
+  const time = trigger !== 'time' ? undefined
+    : isAction.value ? 0
+    : roundTime(clampTime(cursor.value ?? inPoint.value));
   const ev = makeEvent(trigger, d.plugin, connections.value, time);
   if (d.connectionId !== undefined) ev.connectionId = d.connectionId;
   const action = d.action ? eventActions(d.plugin).find(a => a.id === d.action) : undefined;
@@ -982,6 +1047,23 @@ function onCursorInput(e: Event) {
   cursor.value = roundTime(clampTime(parsed));
   input.value = formatEventTime(cursor.value);
 }
+
+// ---- an action cart's delays -------------------------------------------
+// "At once" for 0 (or a start event written by the API), else "+1.5 s".
+function delayLabel(ev: ItemEvent): string {
+  const d = ev.trigger === 'time' ? Number(ev.time) || 0 : 0;
+  return d > 0 ? t('events.actionDelayAfter', { seconds: Number(d.toFixed(3)) }) : t('events.actionAtOnce');
+}
+function onDelayInput(ev: ItemEvent, e: Event) {
+  const input = e.target as HTMLInputElement;
+  const v = Number(input.value.replace(',', '.'));
+  if (!Number.isFinite(v)) { input.value = String(ev.trigger === 'time' ? ev.time ?? 0 : 0); return; }
+  ev.trigger = 'time';
+  ev.time = roundTime(clampTime(v));
+  input.value = String(ev.time);
+  commit();
+}
+const { fireItem } = useAudioEngine();
 
 function setTrigger(ev: ItemEvent, trig: EventTrigger) {
   if (ev.trigger === trig) return;
@@ -1265,19 +1347,19 @@ function draw() {
   const area = { duration: dur, start: v0, end: v0 + vis, width: w, height: ch };
   ctx.save();
   ctx.translate(0, RULER_HEIGHT);
-  const lanes = waveformLanes(props.item.waveform);
+  const lanes = waveformLanes(cueItem.value.waveform);
   if (lanes.length > 0 && dur > 0 && vis > 0) {
     // The Playback tab's waveform (utils/waveformRender): a stereo file as two
     // lanes, the level after the cue's volume on the same loudness scale. Only
     // the colour is this tab's own: the cue's, desaturated, so the event flags
     // (the cue's colour at full strength) stand out against it.
     drawWaveformLanes(ctx, lanes, area, {
-      volume: props.item.volume ?? 1,
+      volume: cueItem.value.volume ?? 1,
       targetDb: outputTargetLevels.value?.autoVolumeTargetDb ?? -23,
       rgbFor: () => waveformRgb.value,
       // The level as it will play (trim, fades, volume automation), so a
       // marker can be lined up against what is actually heard there.
-      gainAt: makeCompositeGain(props.item),
+      gainAt: makeCompositeGain(cueItem.value),
     });
   } else {
     ctx.strokeStyle = css.getPropertyValue('--color-border').trim() || '#525252';
@@ -1306,13 +1388,13 @@ function draw() {
     drawPlaybackMarkers(ctx, {
       inPoint: inPoint.value,
       outPoint: outPoint.value,
-      playFade: props.item.playFade,
-      stopFade: props.item.stopFade,
-      crossFade: props.item.crossFade,
-      startNextEnabled: props.item.startNextEnabled,
-      startNextTime: props.item.startNextTime || 0,
-      startNextFadeOut: props.item.startNextFadeOut,
-      fadeOutDuration: props.item.fadeOutDuration,
+      playFade: cueItem.value.playFade,
+      stopFade: cueItem.value.stopFade,
+      crossFade: cueItem.value.crossFade,
+      startNextEnabled: cueItem.value.startNextEnabled,
+      startNextTime: cueItem.value.startNextTime || 0,
+      startNextFadeOut: cueItem.value.startNextFadeOut,
+      fadeOutDuration: cueItem.value.fadeOutDuration,
     }, area);
     ctx.restore();
   }
@@ -1326,12 +1408,12 @@ const scheduleDraw = () => {
 };
 
 watch(
-  () => [props.item.waveform, props.item.color, props.item.volume, inPoint.value, outPoint.value,
-         duration.value, view.zoom, view.viewStart, props.item.playFade, props.item.stopFade,
-         props.item.crossFade, props.item.startNextEnabled, props.item.startNextTime,
-         props.item.startNextFadeOut, props.item.fadeOutDuration,
-         props.item.volumeAutomation, props.item.volumeAutomation?.points,
-         props.item.volumeAutomation?.enabled,
+  () => [cueItem.value.waveform, props.item.color, cueItem.value.volume, inPoint.value, outPoint.value,
+         duration.value, view.zoom, view.viewStart, cueItem.value.playFade, cueItem.value.stopFade,
+         cueItem.value.crossFade, cueItem.value.startNextEnabled, cueItem.value.startNextTime,
+         cueItem.value.startNextFadeOut, cueItem.value.fadeOutDuration,
+         cueItem.value.volumeAutomation, cueItem.value.volumeAutomation?.points,
+         cueItem.value.volumeAutomation?.enabled,
          outputTargetLevels.value?.autoVolumeTargetDb],
   scheduleDraw,
 );
@@ -1428,6 +1510,12 @@ onBeforeUnmount(() => {
 .ev-time-input {
   width: 100px;
   flex: 0 0 auto;
+}
+
+.ev-unit {
+  align-self: center;
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .ev-link-btn {

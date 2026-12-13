@@ -292,7 +292,15 @@
     "reserved": "Esta combinación de teclas está reservada",
     "resetDefaults": "Restablecer valores predeterminados",
     "groupSlot": "Grupo de la lista de reproducción: reproduce el grupo entero desde esta ranura",
-    "choosePlaylist": "¿Qué lista de reproducción iniciar?"
+    "choosePlaylist": "¿Qué lista de reproducción iniciar?",
+    "newAction": "Nuevo cart de acción: hace cosas al pulsarlo en lugar de reproducir audio",
+    "newActionName": "Acción",
+    "actionSlot": "Cart de acción: dispara sus acciones al pulsarlo",
+    "fireAction": "Disparar",
+    "actionFailed": "Una acción falló la última vez: {error}",
+    "noActions": "Sin acciones",
+    "actionCount": "Acciones: {count}",
+    "actionSpan": "durante {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Inicio: reproducir siguiente",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Cuándo",
     "groupCommand": "Comando",
-    "triggerHelp": "Cuándo se dispara el evento: en un momento del archivo, o cuando el cue empieza, se pausa, se reanuda o termina."
+    "triggerHelp": "Cuándo se dispara el evento: en un momento del archivo, o cuando el cue empieza, se pausa, se reanuda o termina.",
+    "addAction": "Añadir acción",
+    "addActionHint": "Añadir algo que este cart hace al pulsarlo",
+    "noActions": "Aún no hay acciones. Añade una y elige qué hace y adónde va.",
+    "actionAtOnce": "Al instante",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Retardo",
+    "actionDelayHelp": "Segundos después de pulsar el cart; 0 dispara al instante. Volver a pulsarlo reinicia los retardos, y Parar o Parar todo cancela las acciones que aún esperan.",
+    "actionTriggerIgnored": "«{trigger}» nunca se dispara en un cart de acción: no tiene audio que termine, se pause o se reanude. Pon un retardo para dispararla al pulsar."
   },
   "eventPlugins": {
     "osc": {

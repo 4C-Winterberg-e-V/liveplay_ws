@@ -292,7 +292,15 @@
     "reserved": "Den här tangentkombinationen är reserverad",
     "resetDefaults": "Återställ standard",
     "groupSlot": "Spellistegrupp: spelar hela gruppen från den här platsen",
-    "choosePlaylist": "Vilken spellista ska starta?"
+    "choosePlaylist": "Vilken spellista ska starta?",
+    "newAction": "Ny åtgärdscart: gör saker när den trycks i stället för att spela ljud",
+    "newActionName": "Åtgärd",
+    "actionSlot": "Åtgärdscart: utlöser sina åtgärder när den trycks",
+    "fireAction": "Utlös",
+    "actionFailed": "En åtgärd misslyckades senast: {error}",
+    "noActions": "Inga åtgärder",
+    "actionCount": "Åtgärder: {count}",
+    "actionSpan": "under {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Start: spela nästa",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "När",
     "groupCommand": "Kommando",
-    "triggerHelp": "När händelsen utlöses: vid en tidpunkt i filen, eller när kön startar, pausas, återupptas eller slutar."
+    "triggerHelp": "När händelsen utlöses: vid en tidpunkt i filen, eller när kön startar, pausas, återupptas eller slutar.",
+    "addAction": "Lägg till åtgärd",
+    "addActionHint": "Lägg till något som den här carten gör när den trycks",
+    "noActions": "Inga åtgärder än. Lägg till en och välj vad den gör och vart den går.",
+    "actionAtOnce": "Direkt",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Fördröjning",
+    "actionDelayHelp": "Sekunder efter att carten trycks; 0 utlöser direkt. Ett nytt tryck startar om fördröjningarna, och Stopp eller Stoppa allt avbryter åtgärder som fortfarande väntar.",
+    "actionTriggerIgnored": "”{trigger}” utlöses aldrig på en åtgärdscart: den har inget ljud som kan sluta, pausa eller fortsätta. Ange en fördröjning för att utlösa den vid tryck."
   },
   "eventPlugins": {
     "osc": {

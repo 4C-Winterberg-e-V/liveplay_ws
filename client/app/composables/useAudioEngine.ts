@@ -28,7 +28,7 @@
 // shape of activeCues / activeGroups entries) matches the legacy
 // composable so existing components don't need changes.
 // =====================================================================
-import type { AudioItem, GroupItem, BaseItem } from '~/types/project';
+import type { ActionItem, AudioItem, GroupItem, BaseItem } from '~/types/project';
 import { runTime, remainingTime } from '~/utils/groupTiming';
 import { isTabTarget, nextRootItem, tabGroupView, tabIdOfTarget, tabsOf } from '~/utils/tabs';
 
@@ -620,7 +620,9 @@ export const useAudioEngine = () => {
   // Note: the server's WS `play` handler routes to trigger_item, which
   // dispatches audio→play_item and group→walk-startBehavior. So a single
   // playItem(uuid) is enough for both kinds of items.
-  const playCue = async (item: AudioItem): Promise<boolean> => {
+  // Any item the server plays by uuid: a cue, or an action cart (which fires
+  // its events instead).
+  const playCue = async (item: AudioItem | ActionItem): Promise<boolean> => {
     if (!item || !item.uuid) return false;
     server.playItem(item.uuid);
     return true;
@@ -647,18 +649,19 @@ export const useAudioEngine = () => {
   // hotkey and its MIDI note fire / stop / test "an item", whichever it is.
   // A group is playing while anything inside it is; stopping it stops every
   // cue inside that is playing, which also ends its run (a manual stop fires
-  // no end behaviour).
-  const isItemPlaying = (item: AudioItem | GroupItem | null): boolean => {
-    if (!item) return false;
+  // no end behaviour). An action cart is never "playing": a press fires it,
+  // and its Stop drops whatever its last press still has waiting.
+  const isItemPlaying = (item: AudioItem | GroupItem | ActionItem | null): boolean => {
+    if (!item || item.type === 'action') return false;
     return item.type === 'group'
       ? activeGroups.value.has(item.uuid)
       : activeCues.value.has(item.uuid);
   };
-  const fireItem = (item: AudioItem | GroupItem) => {
+  const fireItem = (item: AudioItem | GroupItem | ActionItem) => {
     if (item.type === 'group') triggerGroup(item as GroupItem);
-    else playCue(item as AudioItem);
+    else playCue(item);
   };
-  const stopItemAny = (item: AudioItem | GroupItem) => {
+  const stopItemAny = (item: AudioItem | GroupItem | ActionItem) => {
     if (item.type !== 'group') { stopCue(item.uuid); return; }
     const walk = (g: GroupItem) => {
       for (const child of g.children) {

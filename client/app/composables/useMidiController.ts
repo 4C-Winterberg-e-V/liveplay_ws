@@ -125,8 +125,8 @@ export const useMidiController = () => {
         const { findItemByUuid } = useProject();
         const found = findItemByUuid(firstUuid);
         if (found && found.type === 'audio') return found as AudioItem;
-        const { getCartOnlyItem } = useCartItems();
-        const cartItem = getCartOnlyItem(firstUuid);
+        const { getCartOnlyAudio } = useCartItems();
+        const cartItem = getCartOnlyAudio(firstUuid);
         if (cartItem) return cartItem;
       }
     }
@@ -177,8 +177,8 @@ export const useMidiController = () => {
           const found = findItemByUuid(firstUuid);
           if (found && found.type === 'audio') targetItem = found as AudioItem;
           if (!targetItem) {
-            const { getCartOnlyItem } = useCartItems();
-            targetItem = getCartOnlyItem(firstUuid);
+            const { getCartOnlyAudio } = useCartItems();
+            targetItem = getCartOnlyAudio(firstUuid);
           }
         }
       }
@@ -208,8 +208,8 @@ export const useMidiController = () => {
           const found = findItemByUuid(firstUuid);
           if (found && found.type === 'audio') targetItem = found as AudioItem;
           if (!targetItem) {
-            const { getCartOnlyItem } = useCartItems();
-            targetItem = getCartOnlyItem(firstUuid);
+            const { getCartOnlyAudio } = useCartItems();
+            targetItem = getCartOnlyAudio(firstUuid);
           }
         }
       }

@@ -1,4 +1,7 @@
-import type { AudioItem, GroupItem } from '~/types/project';
+import type { ActionItem, AudioItem, CartOnlyItem, GroupItem } from '~/types/project';
+
+/** What a cart can show: its own cue or action, a playlist item or group, or a tab. */
+export type CartTarget = AudioItem | GroupItem | ActionItem;
 import { isTabTarget, tabGroupView, tabIdOfTarget } from '~/utils/tabs';
 
 export const useCartItems = () => {
@@ -8,21 +11,21 @@ export const useCartItems = () => {
   // the bidirectional auto-import between useCartItems and useProject
   // could trip Vite's ESM-cycle TDZ ("Cannot access '_$__useProject'
   // before initialization").
-  const cartOnlyItems = useState<Map<string, AudioItem>>(
+  const cartOnlyItems = useState<Map<string, CartOnlyItem>>(
     'useCartItems.cartOnlyItems',
     () => new Map(),
   );
   const { currentProject } = useProject();
 
   // Add an item that exists ONLY in the cart (not in playlist)
-  const addCartOnlyItem = (item: AudioItem) => {
+  const addCartOnlyItem = (item: CartOnlyItem) => {
     cartOnlyItems.value.set(item.uuid, item);
   };
 
   // Get cart item - checks both cart-only items and project items. A slot may
   // also hold a playlist GROUP, bound by reference rather than cloned (a copy
   // would duplicate every cue inside it) — discussion #61.
-  const getCartItem = (slot: number): AudioItem | GroupItem | null => {
+  const getCartItem = (slot: number): CartTarget | null => {
     if (!currentProject.value) return null;
 
     const cartItem = currentProject.value.cartItems.find(ci => ci.slot === slot);
@@ -31,8 +34,8 @@ export const useCartItems = () => {
   };
 
   // What a cart's binding points at: its own cue, a playlist item or group, or
-  // a whole playlist tab (shown as a group, discussion #61).
-  const getCartTarget = (uuid: string): AudioItem | GroupItem | null => {
+  // a whole playlist tab (shown as a group, discussion #61), or an action cart.
+  const getCartTarget = (uuid: string): CartTarget | null => {
     if (!currentProject.value) return null;
     if (isTabTarget(uuid)) {
       const { t } = useLocalization();
@@ -53,15 +56,21 @@ export const useCartItems = () => {
   };
 
   // Update a cart-only item
-  const updateCartOnlyItem = (uuid: string, item: AudioItem) => {
+  const updateCartOnlyItem = (uuid: string, item: CartOnlyItem) => {
     if (cartOnlyItems.value.has(uuid)) {
       cartOnlyItems.value.set(uuid, item);
     }
   };
 
   // Get a cart-only item by UUID
-  const getCartOnlyItem = (uuid: string): AudioItem | null => {
+  const getCartOnlyItem = (uuid: string): CartOnlyItem | null => {
     return cartOnlyItems.value.get(uuid) || null;
+  };
+
+  // The same, for callers that want a cue: an action cart is not one.
+  const getCartOnlyAudio = (uuid: string): AudioItem | null => {
+    const item = cartOnlyItems.value.get(uuid);
+    return item?.type === 'audio' ? item : null;
   };
 
   // Remove a cart-only item
@@ -81,6 +90,7 @@ export const useCartItems = () => {
     getCartTarget,
     updateCartOnlyItem,
     getCartOnlyItem,
+    getCartOnlyAudio,
     removeCartOnlyItem,
     clearCartOnlyItems
   };

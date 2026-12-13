@@ -1626,8 +1626,12 @@ export const useProject = () => {
     const found = search(currentProject.value.items);
     if (found) return found;
 
+    // A cart-only item may also be an action cart (type 'action': events and
+    // no audio). Typed as the playlist's items because every caller already
+    // branches on `type` before touching a cue's or a group's fields, and an
+    // action has neither; widening the type would reach every playlist path.
     const { getCartOnlyItem } = useCartItems();
-    return getCartOnlyItem(uuid);
+    return getCartOnlyItem(uuid) as AudioItem | null;
   };
 
   // Find item by index

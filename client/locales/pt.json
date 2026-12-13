@@ -292,7 +292,15 @@
     "reserved": "Esta combinação de teclas está reservada",
     "resetDefaults": "Repor predefinições",
     "groupSlot": "Grupo da lista de reprodução: reproduz o grupo inteiro a partir deste slot",
-    "choosePlaylist": "Que lista de reprodução iniciar?"
+    "choosePlaylist": "Que lista de reprodução iniciar?",
+    "newAction": "Novo cart de ação: faz coisas ao ser pressionado em vez de tocar áudio",
+    "newActionName": "Ação",
+    "actionSlot": "Cart de ação: dispara suas ações ao ser pressionado",
+    "fireAction": "Disparar",
+    "actionFailed": "Uma ação falhou da última vez: {error}",
+    "noActions": "Sem ações",
+    "actionCount": "Ações: {count}",
+    "actionSpan": "em {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Início: reproduzir seguinte",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Quando",
     "groupCommand": "Comando",
-    "triggerHelp": "Quando o evento dispara: num instante do ficheiro, ou quando a deixa começa, pausa, retoma ou termina."
+    "triggerHelp": "Quando o evento dispara: num instante do ficheiro, ou quando a deixa começa, pausa, retoma ou termina.",
+    "addAction": "Adicionar ação",
+    "addActionHint": "Adicionar algo que este cart faz ao ser pressionado",
+    "noActions": "Ainda não há ações. Adicione uma e escolha o que ela faz e para onde vai.",
+    "actionAtOnce": "Imediatamente",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Atraso",
+    "actionDelayHelp": "Segundos após pressionar o cart; 0 dispara imediatamente. Pressionar de novo reinicia os atrasos, e Parar ou Parar tudo cancela as ações ainda em espera.",
+    "actionTriggerIgnored": "\"{trigger}\" nunca dispara num cart de ação: ele não tem áudio para terminar, pausar ou retomar. Defina um atraso para dispará-la ao pressionar."
   },
   "eventPlugins": {
     "osc": {

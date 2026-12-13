@@ -292,7 +292,15 @@
     "reserved": "Questa combinazione di tasti è riservata",
     "resetDefaults": "Ripristina predefiniti",
     "groupSlot": "Gruppo della playlist: riproduce l’intero gruppo da questo slot",
-    "choosePlaylist": "Quale playlist avviare?"
+    "choosePlaylist": "Quale playlist avviare?",
+    "newAction": "Nuovo cart azione: esegue azioni quando premuto invece di riprodurre audio",
+    "newActionName": "Azione",
+    "actionSlot": "Cart azione: esegue le sue azioni quando premuto",
+    "fireAction": "Esegui",
+    "actionFailed": "Un’azione è fallita l’ultima volta: {error}",
+    "noActions": "Nessuna azione",
+    "actionCount": "Azioni: {count}",
+    "actionSpan": "in {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Inizio: riproduci successivo",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Quando",
     "groupCommand": "Comando",
-    "triggerHelp": "Quando scatta l’evento: a un istante del file, oppure quando il cue parte, va in pausa, riprende o finisce."
+    "triggerHelp": "Quando scatta l’evento: a un istante del file, oppure quando il cue parte, va in pausa, riprende o finisce.",
+    "addAction": "Aggiungi azione",
+    "addActionHint": "Aggiungi qualcosa che questo cart fa quando premuto",
+    "noActions": "Ancora nessuna azione. Aggiungine una, poi scegli cosa fa e dove va.",
+    "actionAtOnce": "Subito",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Ritardo",
+    "actionDelayHelp": "Secondi dopo la pressione del cart; 0 esegue subito. Premerlo di nuovo fa ripartire i ritardi, e Stop o Ferma tutto annulla le azioni ancora in attesa.",
+    "actionTriggerIgnored": "«{trigger}» non scatta mai su un cart azione: non ha audio che finisca, vada in pausa o riprenda. Imposta un ritardo per eseguirla alla pressione."
   },
   "eventPlugins": {
     "osc": {

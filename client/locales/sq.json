@@ -292,7 +292,15 @@
     "reserved": "Ky kombinim tastesh është i rezervuar",
     "resetDefaults": "Rikthe parazgjedhjet",
     "groupSlot": "Grup nga lista e luajtjes: luan të gjithë grupin nga ky vend",
-    "choosePlaylist": "Cila listë luajtjeje të niset?"
+    "choosePlaylist": "Cila listë luajtjeje të niset?",
+    "newAction": "Cart i ri veprimi: bën gjëra kur shtypet në vend që të luajë audio",
+    "newActionName": "Veprim",
+    "actionSlot": "Cart veprimi: nis veprimet e tij kur shtypet",
+    "fireAction": "Nis",
+    "actionFailed": "Një veprim dështoi herën e fundit: {error}",
+    "noActions": "Asnjë veprim",
+    "actionCount": "Veprime: {count}",
+    "actionSpan": "gjatë {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Fillim: luaj pasuesin",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Kur",
     "groupCommand": "Komanda",
-    "triggerHelp": "Kur aktivizohet ngjarja: në një moment të skedarit, ose kur cue nis, ndalet përkohësisht, rifillon ose mbaron."
+    "triggerHelp": "Kur aktivizohet ngjarja: në një moment të skedarit, ose kur cue nis, ndalet përkohësisht, rifillon ose mbaron.",
+    "addAction": "Shto veprim",
+    "addActionHint": "Shto diçka që ky cart bën kur shtypet",
+    "noActions": "Ende asnjë veprim. Shto një, pastaj zgjidh çfarë bën dhe ku shkon.",
+    "actionAtOnce": "Menjëherë",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Vonesë",
+    "actionDelayHelp": "Sekonda pasi shtypet carti; 0 nis menjëherë. Një shtypje e re i nis vonesat nga fillimi, dhe Ndalo ose Ndalo të gjitha anulon veprimet që ende presin.",
+    "actionTriggerIgnored": "“{trigger}” nuk niset kurrë në një cart veprimi: nuk ka audio që të mbarojë, të pushojë ose të vazhdojë. Vendos një vonesë që të niset kur shtypet."
   },
   "eventPlugins": {
     "osc": {

@@ -2296,7 +2296,7 @@
       "response": {
         "ok": true
       },
-      "notes": "Path: project UUID. POST and GET both act. Applies project trigger behavior; an already active item can follow trigger semantics rather than an unconditional restart.",
+      "notes": "Path: project UUID. POST and GET both act. Applies project trigger behavior; an already active item can follow trigger semantics rather than an unconditional restart. An action item fires its events; a second trigger restarts its delays rather than adding to them.",
       "errors": [
         [
           "404",
@@ -2366,7 +2366,7 @@
       "response": {
         "ok": true
       },
-      "notes": "Path: project UUID. Empty body allowed. Missing/non-numeric fade_ms uses cue settings: manualStopFade, else max(stopFade, fadeOutDuration), in seconds.",
+      "notes": "Path: project UUID. Empty body allowed. Missing/non-numeric fade_ms uses cue settings: manualStopFade, else max(stopFade, fadeOutDuration), in seconds. On an action item it cancels the events its last trigger still has waiting.",
       "errors": [
         [
           "400",
@@ -6017,7 +6017,7 @@
           "string",
           "Create",
           "-",
-          "audio or group are the playable item types; action is present in client types but has no general trigger implementation."
+          "audio, group or action. An action item (an action cart) lives in cartOnlyItems and has events and no audio: triggering it fires its start events at once and each time event `time` seconds later; end/pause/resume events never fire. Stopping it cancels the events it still has waiting, as Stop All does."
         ],
         [
           "displayName, color",
@@ -6199,7 +6199,7 @@
           "ItemEvent[]",
           "No",
           "[]",
-          "Audio items: events fired by the server (see ItemEvent). Replaces the pre-2.6 customActions, which are migrated on load."
+          "Audio and action items: events fired by the server (see ItemEvent). On an action item, time is the delay after the press. Replaces the pre-2.6 customActions, which are migrated on load."
         ],
         [
           "volumeAutomation",

@@ -5,6 +5,8 @@
     :class="{
       'has-item': hasItem,
       'is-playing': isPlaying,
+      'is-action': isAction,
+      'is-firing': actionFiring,
       'is-selected': isSelected,
       'show-mode': showMode,
       'warning-yellow': warningState === 'yellow',
@@ -35,6 +37,18 @@
         @click.stop="onBindPlaylist"
       >
         <span class="material-symbols-rounded" aria-hidden="true">queue_music</span>
+      </button>
+      <!-- An action cart: no audio, it does things when pressed (recall a
+           mixer snapshot, send OSC, start other cues). Its editor opens. -->
+      <button
+        v-if="!showMode"
+        type="button"
+        class="bind-playlist new-action"
+        :title="t('cart.newAction')"
+        :aria-label="t('cart.newAction')"
+        @click.stop="createActionItem"
+      >
+        <span class="material-symbols-rounded" aria-hidden="true">bolt</span>
       </button>
       <!-- Covers the whole slot, so no rim of it is left to open Import by
            mistake; its own ✕ sits where the toggle was. Escape, a click
@@ -97,6 +111,11 @@
           class="material-symbols-rounded group-icon"
           :title="isTabBound ? t('cart.playlistSlot') : t('cart.groupSlot')"
         >{{ isTabBound ? 'queue_music' : 'folder' }}</span>
+        <span
+          v-else-if="isAction"
+          class="material-symbols-rounded group-icon"
+          :title="t('cart.actionSlot')"
+        >bolt</span>
         <span class="slot-name" :class="{ 'is-peaking': isPeaking }">{{ item.displayName }}</span>
         <span
           v-if="mediaMissing"
@@ -112,6 +131,13 @@
           draggable="false"
           @click.stop
         >bomb</span>
+        <span
+          v-if="actionError"
+          class="material-symbols-rounded action-error-icon"
+          :title="actionError"
+          draggable="false"
+          @click.stop
+        >error</span>
         <span v-if="isPlaying" class="status-pill playing">{{ t('status.playing') }}</span>
         <span v-else-if="isQueuedNext" class="status-pill up-next">{{ t('status.upNext') }}</span>
         <span v-if="isPreviewing" class="status-pill preview">{{ t('status.previewing') }}</span>
@@ -148,6 +174,15 @@
             :title="isPreviewing ? t('actions.stopPreview') : (previewReady ? t('actions.preview') : t('actions.previewNoBus'))"
           />
           <ActionButton
+            v-if="isAction"
+            icon="bolt"
+            highlight-color="var(--color-success)"
+            context="Cart"
+            @click.stop="handlePlay()"
+            :title="t('cart.fireAction')"
+          />
+          <ActionButton
+            v-else
             :icon="isPlaying ? 'stop' : 'play_arrow'"
             :highlight-color="isPlaying ? 'var(--color-danger)' : 'var(--color-success)'"
             context="Cart"
@@ -184,7 +219,7 @@
         <!-- Behavior indicators and duration -->
         <div class="slot-info">
           <!-- Behavior indicators -->
-          <div class="behavior-indicators">
+          <div v-if="item.type !== 'action'" class="behavior-indicators">
             <!-- Start behavior -->
             <span
               v-if="item.startBehavior?.action === 'play-next'"
@@ -233,7 +268,11 @@
           </div>
           
           <!-- Duration -->
-          <span class="slot-duration">{{ isPlaying ? "-" + formatTime(duration - currentTime) + indefiniteMark : formatDuration(item) }}</span>
+          <!-- In Edit Mode the buttons leave room for the count only. -->
+          <span v-if="isAction" class="slot-duration" :title="actionSummary.full">
+            {{ showMode ? actionSummary.full : actionSummary.short }}
+          </span>
+          <span v-else class="slot-duration">{{ isPlaying ? "-" + formatTime(duration - currentTime) + indefiniteMark : formatDuration(item) }}</span>
         </div>
       </div>
     </div>
@@ -243,7 +282,9 @@
 <script setup lang="ts">
 import { triggerRef } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
-import type { AudioItem, GroupItem } from '~/types/project';
+import type { ActionItem, AudioItem, CartOnlyItem, GroupItem } from '~/types/project';
+import { DEFAULT_ACTION_ITEM } from '~/types/project';
+import type { CartTarget } from '~/composables/useCartItems';
 import ActionButton from './ActionButton.vue';
 import { runTime, formatRunTime } from '~/utils/groupTiming';
 import { drawRowWaveform } from '~/utils/rowWaveform';
@@ -260,7 +301,7 @@ const props = defineProps<{
   position?: number;
   /** The last slot on this page, for making room when carts are reordered. */
   maxSlot?: number;
-  item: AudioItem | GroupItem | null;
+  item: CartTarget | null;
   keyLabel?: string;
 }>();
 
@@ -292,7 +333,7 @@ const showMode = computed(() => uiMode.value === 'playback');
 // So in a detached window we publish the item and its slot binding explicitly.
 // The server broadcasts both, and the main window's doc_patch handler folds
 // them into its own cart store — which is what makes the two agree.
-async function publishNewCartItem(item: AudioItem, slot: number) {
+async function publishNewCartItem(item: CartOnlyItem, slot: number) {
   if (!isSecondaryWindow) return;   // the diff-watcher already handles it
   const server = useLiveplayServer();
   try {
@@ -383,6 +424,60 @@ const isGroup = computed(() => props.item?.type === 'group');
 // or arm: the cues on the tab are the playlist's.
 const isTabBound = computed(() => isTabTarget(props.item?.uuid));
 const isPlaying = computed(() => isItemPlaying(props.item));
+
+// ---- An action cart ----------------------------------------------------------
+// No audio: pressing it fires its events (ActionItem in types/project.ts). It
+// is never "playing", so the slot shows a flash as its events go out, and a
+// warning when the last thing one of them did failed.
+const isAction = computed(() => props.item?.type === 'action');
+const actionEvents = computed(() =>
+  isAction.value ? ((props.item as ActionItem).events ?? []).filter(e => e && typeof e === 'object') : []);
+const { lastResult, isFlashing } = useEvents();
+const actionFiring = computed(() => actionEvents.value.some(ev => isFlashing(ev.id)));
+const actionError = computed(() => {
+  for (const ev of actionEvents.value) {
+    const r = lastResult.value[ev.id];
+    if (r && !r.ok) return t('cart.actionFailed', { error: r.error || '?' });
+  }
+  return '';
+});
+// "Actions: 3 · over 2.5 s": what a press sets going, and for how long.
+const actionSummary = computed(() => {
+  const on = actionEvents.value.filter(ev => ev.enabled !== false &&
+    (ev.trigger === 'start' || ev.trigger === 'time'));
+  if (on.length === 0) return { short: t('cart.noActions'), full: t('cart.noActions') };
+  const longest = Math.max(0, ...on.map(ev => (ev.trigger === 'time' ? Number(ev.time) || 0 : 0)));
+  const count = t('cart.actionCount', { count: on.length });
+  const full = longest > 0
+    ? `${count} · ${t('cart.actionSpan', { seconds: Number(longest.toFixed(2)) })}`
+    : count;
+  return { short: count, full };
+});
+
+// A new action cart in this empty slot, with its editor open on the Events tab
+// (PropertiesPanel opens an action there).
+const createActionItem = async () => {
+  const project = currentProject.value;
+  if (!project) return;
+  const item: ActionItem = {
+    ...DEFAULT_ACTION_ITEM,
+    events: [],
+    uuid: uuidv4(),
+    displayName: t('cart.newActionName'),
+    index: [-1, props.slot],
+  };
+  addCartOnlyItem(item);
+  const existing = project.cartItems.find((ci: any) => ci.slot === props.slot);
+  if (existing) {
+    existing.itemUuid = item.uuid;
+    existing.index = [-1, props.slot];
+  } else {
+    project.cartItems.push({ slot: props.slot, itemUuid: item.uuid, index: [-1, props.slot] });
+  }
+  await publishNewCartItem(item, props.slot);
+  await useProject().saveProject();
+  useProject().openItemProperties(item.uuid);
+};
 const indefiniteMark = computed(() =>
   isGroup.value && props.item && activeGroups.value.get(props.item.uuid)?.indefinite ? '+' : '');
 const isSelected = computed(() => props.item ? selectedItems.value.has(props.item.uuid) : false);
@@ -763,12 +858,13 @@ const formatTime = (seconds: number): string => {
   return `${mins}:${secs.toString().padStart(2, '0')}`;
 };
 
-const formatDuration = (item: AudioItem | GroupItem | null): string => {
+const formatDuration = (item: CartTarget | null): string => {
   if (!item) return '';
   if (item.type === 'group') {
     const total = runTime(item as GroupItem);
     return formatRunTime(total.seconds) + (total.indefinite ? '+' : '');
   }
+  if (item.type !== 'audio') return '';
   
   // Calculate trimmed duration based on in/out points
   const totalDuration = item.duration;
@@ -1124,6 +1220,24 @@ const handleDrop = async (e: DragEvent) => {
   &:hover { color: var(--color-text-primary); border-color: var(--color-accent); }
 }
 
+/* Beside "start a playlist", in the same style. */
+.bind-playlist.new-action {
+  right: 40px;
+}
+
+/* An action cart lights up as its events go out: it is never "playing", so
+   this is the operator's only sign that the press did something. */
+.cart-slot.is-action.is-firing {
+  animation: action-fired 0.45s ease-out;
+}
+@keyframes action-fired {
+  0% { box-shadow: 0 0 0 0 var(--color-success); filter: brightness(1.6); }
+  100% { box-shadow: 0 0 0 6px transparent; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cart-slot.is-action.is-firing { animation: none; outline: 2px solid var(--color-success); }
+}
+
 /* Edge to edge: a rim left showing was the empty slot, and a click on it
    opened Import. */
 .bind-playlist-list {
@@ -1343,6 +1457,16 @@ const handleDrop = async (e: DragEvent) => {
   .media-missing-icon {
     font-size: 16px;
     color: var(--color-warning);
+    flex-shrink: 0;
+    cursor: help;
+    line-height: 1;
+    align-self: flex-start;
+    margin-top: 1px;
+  }
+
+  .action-error-icon {
+    font-size: 16px;
+    color: var(--color-danger);
     flex-shrink: 0;
     cursor: help;
     line-height: 1;

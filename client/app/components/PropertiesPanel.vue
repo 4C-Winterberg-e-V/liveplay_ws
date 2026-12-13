@@ -63,7 +63,7 @@
           <input :value="isMulti ? '' : formatItemIndex(selectedItem.index)" :placeholder="isMulti ? t('properties.multipleValues') : ''" readonly />
         </div>
 
-        <div class="property-field" v-if="selectedItem.type === 'audio'">
+        <div class="property-field" v-if="selectedItem.type === 'audio' || isActionItem">
           <label>
             {{ t('properties.apiTriggerUrl') }}
             <FieldHelp :text="t('properties.apiTriggerUrlHelp')" />
@@ -139,12 +139,12 @@
 
       <!-- Events Tab (#84). One item at a time: event times are positions in
            that item's own file, so there is no meaningful batch edit. -->
-      <div v-if="activeTab === 'events' && selectedItem.type === 'audio'" class="tab-panel">
+      <div v-if="activeTab === 'events' && (selectedItem.type === 'audio' || isActionItem)" class="tab-panel">
         <div v-if="isMulti" class="loading-message events-multi">
           <span class="material-symbols-rounded">bolt</span>
           <p>{{ t('events.multiSelect') }}</p>
         </div>
-        <ItemEventsEditor v-else :item="audioItem" @change="handleSave" />
+        <ItemEventsEditor v-else :item="eventsItem" @change="handleSave" />
       </div>
 
       <!-- Output Tab -->
@@ -396,7 +396,7 @@
 </template>
 
 <script setup lang="ts">
-import type { AudioItem, Bus, GroupItem } from '~/types/project';
+import type { ActionItem, AudioItem, Bus, GroupItem } from '~/types/project';
 import { PRESET_COLORS, retimeForNewDuration } from '~/types/project';
 import AudioImportModal from './AudioImportModal.vue';
 import ItemEventsEditor from './ItemEventsEditor.vue';
@@ -421,6 +421,10 @@ const { t } = useLocalization();
 const { levels: outputTargetLevels } = useOutputTarget();
 
 const audioItem = computed(() => selectedItem.value as AudioItem);
+// An action cart (types/project.ts ActionItem): a name, a colour and its
+// events. findItemByUuid types it as a playlist item, hence the cast.
+const isActionItem = computed(() => (selectedItem.value as { type?: string } | null)?.type === 'action');
+const eventsItem = computed(() => selectedItem.value as unknown as AudioItem | ActionItem);
 
 // ---- Editing several items at once ----------------------------------------
 // The panel draws the primary selection and its handlers write to it, as for a
@@ -602,13 +606,15 @@ interface Tab {
   label: string;
   icon: string;
   audioOnly?: boolean;
+  /** Also on an action cart, which has only these and Basic. */
+  action?: boolean;
 }
 
 const allTabs = computed<Tab[]>(() => [
   { id: 'basic', label: t('properties.basicInfo'), icon: 'info' },
   { id: 'media', label: t('properties.media'), icon: 'audio_file', audioOnly: true },
   { id: 'playback', label: t('properties.playback'), icon: 'play_circle', audioOnly: true },
-  { id: 'events', label: t('events.tab'), icon: 'bolt', audioOnly: true },
+  { id: 'events', label: t('events.tab'), icon: 'bolt', audioOnly: true, action: true },
   // Not audioOnly: a group carries a bus assignment too, which is how a whole
   // folder of cues is routed in one move and what its children inherit.
   { id: 'output', label: t('properties.output'), icon: 'speaker' },
@@ -618,7 +624,15 @@ const allTabs = computed<Tab[]>(() => [
 ]);
 
 const availableTabs = computed(() => {
+  if (isActionItem.value) return allTabs.value.filter(tab => tab.id === 'basic' || tab.action);
   return allTabs.value.filter(tab => !tab.audioOnly || selectedItem.value?.type === 'audio');
+});
+// An action cart opens on what it is for. A tab the item doesn't have (the
+// panel was showing a cue's Playback tab, then an action was selected) falls
+// back to the first one it does.
+const defaultTab = () => (isActionItem.value ? 'events' : 'basic');
+watch(availableTabs, (tabs) => {
+  if (!tabs.some(tab => tab.id === activeTab.value)) activeTab.value = defaultTab();
 });
 
 // Computed properties for behavior fields
@@ -793,7 +807,7 @@ watch(selectedItem, (newItem, oldItem) => {
       // Only reset to basic tab if properties panel was previously closed (no oldItem)
       // If panel was already open, keep the current tab
       if (!oldItem) {
-        activeTab.value = 'basic';
+        activeTab.value = defaultTab();
       }
 
       setTimeout(() => {

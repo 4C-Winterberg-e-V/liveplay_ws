@@ -107,6 +107,25 @@ export interface WaveformData {
   channelPeaks?: number[][];
 }
 
+/**
+ * An action cart: a cart with no audio that does things when pressed — recall
+ * a mixer snapshot, send OSC to the lighting desk, start other cues. It is
+ * only ever a cart-only item, and it has events and nothing else.
+ *
+ * Its events use the cue event shape so the same editor, connections, presets
+ * and server dispatch serve both, with one difference in meaning: an action has
+ * no file, so `time` is the delay after the press (0 = at once). The server
+ * fires `start` and `time` events and ignores the others (nothing ends,
+ * pauses or resumes). See ProjectState::fire_action_item.
+ */
+export interface ActionItem extends BaseItem {
+  type: 'action';
+  events: ItemEvent[];
+}
+
+/** What a cart-only item can be: its own cue, or an action cart. */
+export type CartOnlyItem = AudioItem | ActionItem;
+
 // Group item properties
 export interface GroupItem extends BaseItem {
   type: 'group';
@@ -570,7 +589,7 @@ export interface Project {
    * has never set one; the server drops it on the next save.
    */
   playbackKeys?: Record<string, CartSlotKeyBinding | null>;
-  cartOnlyItems: AudioItem[]; // Items that exist only in cart (not in playlist)
+  cartOnlyItems: CartOnlyItem[]; // Items that exist only in cart (not in playlist)
   /**
    * LEGACY as of U4, same as playbackKeys. Read usePreferences().theme for the
    * colour scheme actually in force — a document's copy is a seed, and mailing
@@ -745,6 +764,12 @@ export const manualStopFadeOf = (item: Partial<AudioItem>): number =>
   typeof item.manualStopFade === 'number'
     ? item.manualStopFade
     : Math.max(item.stopFade || 0, item.fadeOutDuration || 0);
+
+export const DEFAULT_ACTION_ITEM: Omit<ActionItem, 'uuid' | 'index' | 'displayName'> = {
+  type: 'action',
+  color: PRESET_COLORS[5],
+  events: [],
+};
 
 export const DEFAULT_GROUP_ITEM: Partial<GroupItem> = {
   color: PRESET_COLORS[8],

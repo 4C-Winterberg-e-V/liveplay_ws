@@ -30,7 +30,6 @@
 </template>
 
 <script setup lang="ts">
-import type { AudioItem } from '~/types/project';
 import { formatKeyLabel } from '~/composables/useCartHotkeys';
 import { shouldIgnoreHotkey } from '~/utils/hotkeyGuard';
 import PaneControls from './PaneControls.vue';

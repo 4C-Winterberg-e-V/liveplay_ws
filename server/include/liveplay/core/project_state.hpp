@@ -664,10 +664,20 @@ public:
     // Trigger an item by uuid: audio items go through play_item; group items
     // are dispatched per their startBehavior (play-first / play-all),
     // mirroring the client's triggerGroup() logic. The crossfade args are
-    // forwarded to play_item (and to recursive group triggers).
+    // forwarded to play_item (and to recursive group triggers). An action
+    // item (a cart with no audio) fires its events: see fire_action_item.
     bool trigger_item(const std::string& uuid,
                       double fade_in_override_sec = -1.0,
                       const audio::CueId& exclude_from_ducking = audio::CueId{});
+
+    // An action item (type "action") is a cart that does things instead of
+    // playing a file: recall a mixer snapshot, send OSC, start other cues. It
+    // has events and nothing else. Pressing it fires its "start" events at once
+    // and each "time" event `time` seconds after the press; it has no
+    // transport, so end / pause / resume events never fire. Pressing it again
+    // drops what the last press still had waiting, and stop_item (or Stop All)
+    // cancels it. False when no action item has this uuid.
+    bool fire_action_item(const std::string& uuid);
 
     // Resolve an index path (array of child indices) to an item uuid,
     // descending into group `children` at each level. Mirrors the client's

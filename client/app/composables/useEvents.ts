@@ -19,7 +19,7 @@
 // Wired once per renderer from plugins/liveplay-server.client.ts, so a
 // failure during the show is on record before anyone opens the Events tab.
 // =====================================================================
-import type { AudioItem, Project } from '~/types/project';
+import type { CartOnlyItem, Project } from '~/types/project';
 import type {
   EventConnection,
   EventPreset,
@@ -58,7 +58,7 @@ export const useEvents = () => {
   // because this is also wired from the plugin before the app has mounted.
   const currentProject = useState<Project | null>('currentProject', () => null);
   // useCartItems' store, by key for the same reason.
-  const cartStore = useState<Map<string, AudioItem>>('useCartItems.cartOnlyItems', () => new Map());
+  const cartStore = useState<Map<string, CartOnlyItem>>('useCartItems.cartOnlyItems', () => new Map());
 
   const plugins = useState<PluginSchema[]>('events.plugins', () => []);
   // 'unknown' until the first answer; 'unsupported' is an older server with

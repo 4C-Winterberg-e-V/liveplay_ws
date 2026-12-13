@@ -292,7 +292,15 @@
     "reserved": "Denne tastekombinasjonen er reservert",
     "resetDefaults": "Tilbakestill til standard",
     "groupSlot": "Gruppe fra spillelisten: spiller hele gruppen fra denne plassen",
-    "choosePlaylist": "Hvilken spilleliste skal starte?"
+    "choosePlaylist": "Hvilken spilleliste skal starte?",
+    "newAction": "Ny handlingscart: gjør ting når den trykkes i stedet for å spille lyd",
+    "newActionName": "Handling",
+    "actionSlot": "Handlingscart: utløser handlingene sine når den trykkes",
+    "fireAction": "Utløs",
+    "actionFailed": "En handling feilet sist: {error}",
+    "noActions": "Ingen handlinger",
+    "actionCount": "Handlinger: {count}",
+    "actionSpan": "over {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Start: spill neste",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Når",
     "groupCommand": "Kommando",
-    "triggerHelp": "Når hendelsen utløses: på et tidspunkt i filen, eller når cuen starter, pauser, fortsetter eller slutter."
+    "triggerHelp": "Når hendelsen utløses: på et tidspunkt i filen, eller når cuen starter, pauser, fortsetter eller slutter.",
+    "addAction": "Legg til handling",
+    "addActionHint": "Legg til noe denne carten gjør når den trykkes",
+    "noActions": "Ingen handlinger ennå. Legg til en, og velg hva den gjør og hvor den går.",
+    "actionAtOnce": "Med en gang",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Forsinkelse",
+    "actionDelayHelp": "Sekunder etter at carten trykkes; 0 utløser med en gang. Et nytt trykk starter forsinkelsene på nytt, og Stopp eller Stopp alt avbryter handlinger som fortsatt venter.",
+    "actionTriggerIgnored": "«{trigger}» utløses aldri på en handlingscart: den har ingen lyd som kan slutte, pause eller fortsette. Sett en forsinkelse for å utløse den ved trykk."
   },
   "eventPlugins": {
     "osc": {

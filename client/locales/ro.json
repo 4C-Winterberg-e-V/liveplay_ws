@@ -292,7 +292,15 @@
     "reserved": "Această combinație de taste este rezervată",
     "resetDefaults": "Revino la valorile implicite",
     "groupSlot": "Grup din lista de redare: redă tot grupul din acest slot",
-    "choosePlaylist": "Ce listă de redare să pornească?"
+    "choosePlaylist": "Ce listă de redare să pornească?",
+    "newAction": "Cart de acțiune nou: face lucruri la apăsare în loc să redea audio",
+    "newActionName": "Acțiune",
+    "actionSlot": "Cart de acțiune: declanșează acțiunile la apăsare",
+    "fireAction": "Declanșează",
+    "actionFailed": "O acțiune a eșuat ultima dată: {error}",
+    "noActions": "Nicio acțiune",
+    "actionCount": "Acțiuni: {count}",
+    "actionSpan": "în {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Start: redă următorul",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Când",
     "groupCommand": "Comandă",
-    "triggerHelp": "Când se declanșează evenimentul: la un moment din fișier sau când cue-ul pornește, se pune pe pauză, se reia sau se termină."
+    "triggerHelp": "Când se declanșează evenimentul: la un moment din fișier sau când cue-ul pornește, se pune pe pauză, se reia sau se termină.",
+    "addAction": "Adaugă acțiune",
+    "addActionHint": "Adaugă ceva ce face acest cart la apăsare",
+    "noActions": "Încă nicio acțiune. Adaugă una, apoi alege ce face și unde merge.",
+    "actionAtOnce": "Imediat",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Întârziere",
+    "actionDelayHelp": "Secunde după apăsarea cartului; 0 declanșează imediat. O nouă apăsare repornește întârzierile, iar Stop sau Oprește tot anulează acțiunile care încă așteaptă.",
+    "actionTriggerIgnored": "„{trigger}” nu se declanșează niciodată pe un cart de acțiune: nu are audio care să se termine, să fie pus pe pauză sau reluat. Setează o întârziere ca să se declanșeze la apăsare."
   },
   "eventPlugins": {
     "osc": {

@@ -292,7 +292,15 @@
     "reserved": "Bu tuş kombinasyonu ayrılmıştır",
     "resetDefaults": "Varsayılanlara Sıfırla",
     "groupSlot": "Çalma listesi grubu: tüm grubu bu yuvadan çalar",
-    "choosePlaylist": "Hangi çalma listesi başlatılsın?"
+    "choosePlaylist": "Hangi çalma listesi başlatılsın?",
+    "newAction": "Yeni eylem cart'ı: basıldığında ses çalmak yerine işler yapar",
+    "newActionName": "Eylem",
+    "actionSlot": "Eylem cart'ı: basıldığında eylemlerini tetikler",
+    "fireAction": "Tetikle",
+    "actionFailed": "Bir eylem son seferde başarısız oldu: {error}",
+    "noActions": "Eylem yok",
+    "actionCount": "Eylemler: {count}",
+    "actionSpan": "{seconds} sn boyunca"
   },
   "behaviors": {
     "startPlayNext": "Başlangıç: Sonrakini Oynat",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Ne zaman",
     "groupCommand": "Komut",
-    "triggerHelp": "Olay ne zaman tetiklenir: dosyadaki bir anda ya da cue başladığında, duraklatıldığında, devam ettiğinde veya bittiğinde."
+    "triggerHelp": "Olay ne zaman tetiklenir: dosyadaki bir anda ya da cue başladığında, duraklatıldığında, devam ettiğinde veya bittiğinde.",
+    "addAction": "Eylem ekle",
+    "addActionHint": "Bu cart'ın basıldığında yaptığı bir şey ekle",
+    "noActions": "Henüz eylem yok. Bir tane ekleyin, sonra ne yaptığını ve nereye gittiğini seçin.",
+    "actionAtOnce": "Hemen",
+    "actionDelayAfter": "+{seconds} sn",
+    "actionDelay": "Gecikme",
+    "actionDelayHelp": "Cart'a basıldıktan sonraki saniye; 0 hemen tetikler. Yeniden basmak gecikmeleri baştan başlatır, Durdur veya Tümünü durdur hâlâ bekleyen eylemleri iptal eder.",
+    "actionTriggerIgnored": "\"{trigger}\" bir eylem cart'ında hiç tetiklenmez: bitecek, duraklayacak veya devam edecek sesi yoktur. Basıldığında tetiklenmesi için bir gecikme ayarlayın."
   },
   "eventPlugins": {
     "osc": {

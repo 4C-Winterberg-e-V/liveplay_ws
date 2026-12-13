@@ -292,7 +292,15 @@
     "reserved": "此组合键为系统保留",
     "resetDefaults": "重置为默认值",
     "groupSlot": "播放列表分组：从此槽位播放整个分组",
-    "choosePlaylist": "启动哪个播放列表？"
+    "choosePlaylist": "启动哪个播放列表？",
+    "newAction": "新建动作 Cart：按下时执行操作，而不是播放音频",
+    "newActionName": "动作",
+    "actionSlot": "动作 Cart：按下时执行其动作",
+    "fireAction": "执行",
+    "actionFailed": "上次有动作失败：{error}",
+    "noActions": "没有动作",
+    "actionCount": "动作：{count}",
+    "actionSpan": "历时 {seconds} 秒"
   },
   "behaviors": {
     "startPlayNext": "开始：播放下一个",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "时机",
     "groupCommand": "命令",
-    "triggerHelp": "事件何时触发：文件中的某个时间点，或在 Cue 开始、暂停、继续或结束时。"
+    "triggerHelp": "事件何时触发：文件中的某个时间点，或在 Cue 开始、暂停、继续或结束时。",
+    "addAction": "添加动作",
+    "addActionHint": "添加此 Cart 按下时要做的事",
+    "noActions": "还没有动作。添加一个，然后选择它做什么、发往哪里。",
+    "actionAtOnce": "立即",
+    "actionDelayAfter": "+{seconds} 秒",
+    "actionDelay": "延迟",
+    "actionDelayHelp": "按下 Cart 后的秒数；0 表示立即执行。再次按下会重新开始计时，停止或全部停止会取消仍在等待的动作。",
+    "actionTriggerIgnored": "“{trigger}”在动作 Cart 上永远不会触发：它没有可以结束、暂停或继续的音频。设置延迟即可在按下时触发。"
   },
   "eventPlugins": {
     "osc": {

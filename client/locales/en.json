@@ -292,7 +292,15 @@
     "conflict": "Already assigned to Slot {slot}",
     "reserved": "This key combination is reserved",
     "resetDefaults": "Reset to Defaults",
-    "groupSlot": "Playlist group: plays the whole group from this slot"
+    "groupSlot": "Playlist group: plays the whole group from this slot",
+    "newAction": "New action cart: does things when pressed instead of playing audio",
+    "newActionName": "Action",
+    "actionSlot": "Action cart: fires its actions when pressed",
+    "fireAction": "Fire",
+    "actionFailed": "An action failed last time: {error}",
+    "noActions": "No actions",
+    "actionCount": "Actions: {count}",
+    "actionSpan": "over {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Start: Play Next",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "When",
     "groupCommand": "Command",
-    "triggerHelp": "When the event fires: at a time in the file, or when the cue starts, pauses, resumes or ends."
+    "triggerHelp": "When the event fires: at a time in the file, or when the cue starts, pauses, resumes or ends.",
+    "addAction": "Add action",
+    "addActionHint": "Add something this cart does when pressed",
+    "noActions": "No actions yet. Add one, then choose what it does and where it goes.",
+    "actionAtOnce": "At once",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Delay",
+    "actionDelayHelp": "Seconds after the cart is pressed; 0 fires at once. Pressing the cart again starts its delays over, and Stop or Stop All cancels the actions still waiting.",
+    "actionTriggerIgnored": "\"{trigger}\" never fires on an action cart: it has no audio to end, pause or resume. Set a delay to fire it on the press."
   },
   "eventPlugins": {
     "osc": {

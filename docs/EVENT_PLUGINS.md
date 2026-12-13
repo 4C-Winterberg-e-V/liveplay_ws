@@ -2,6 +2,8 @@
 
 An **event** makes a cue drive something outside LivePlay: a lighting desk, a video server, a mixer, a web API. The operator attaches events to an audio item in the Properties panel's **Events** tab. Each event says *when* it fires, *which plugin* carries it out, *what action*, and *where to* (a **connection**). The server does all the firing, so events work with no client connected and fire exactly once, whatever the number of clients.
 
+An **action cart** is a cart with events and no audio: the bolt button on an empty cart makes one. Pressing it (by mouse, touch, hotkey, MIDI or the API) fires its events: recall a mixer snapshot, send OSC to the desk, start other cues. Its events are ordinary events, so every plugin works on it unchanged; each fires at once or after a delay. See [Action carts](#action-carts).
+
 A **plugin** is one C++ class compiled into the server. LivePlay ships four:
 
 | id | Does | Connection |
@@ -431,6 +433,20 @@ Saved projects store your plugin's `id`, action ids, field ids and option values
     "options": { "address": "/eos/cue/12/go", "args": [] } }
 ]
 ```
+
+### Action carts
+
+```jsonc
+// In cartOnlyItems, bound to a slot in cartItems like any cart-only cue
+{ "uuid": "uuid", "type": "action", "displayName": "Scene 2", "color": "#00CC99",
+  "index": [-1, 0],
+  "events": [
+    { "id": "uuid", "trigger": "time", "time": 0,   "plugin": "xair", "action": "snapshot", … },
+    { "id": "uuid", "trigger": "time", "time": 1.5, "plugin": "osc",  "action": "message",  … }
+  ] }
+```
+
+An action has no file, so `time` is the delay after the press (0 = at once, capped at an hour); `start` events fire at once too, and `end`, `pause` and `resume` events never fire. `ProjectState::trigger_item` hands an action item to `fire_action_item`, which queues its events through `dispatch_event_fires` exactly as a cue's are queued, so a missing connection, a failed send or an action that would restart its own cart is reported the same way (`event_fired`). The fire context's `trigger` is `start` for all of them. A second press cancels what the first still has waiting and starts the delays over; Stop on the cart (`stop_item`) and Stop All cancel the waiting ones. An action cart is never "playing". `server/tests/e2e/cart-actions-e2e.js` covers all of this.
 
 **Presets.** An event with a `presetId` takes its action and options from that preset on its connection when it fires, so a plugin never sees the difference: `job.action` and `job.options` arrive already resolved. If the event has options of its own, they override the preset's single fields. A preset that no longer exists stops the event with an error rather than firing something else.
 

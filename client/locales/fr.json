@@ -292,7 +292,15 @@
     "reserved": "Cette combinaison de touches est réservée",
     "resetDefaults": "Rétablir les valeurs par défaut",
     "groupSlot": "Groupe de la playlist : lit tout le groupe depuis cet emplacement",
-    "choosePlaylist": "Quelle playlist démarrer ?"
+    "choosePlaylist": "Quelle playlist démarrer ?",
+    "newAction": "Nouveau cart d’action : agit quand on appuie, au lieu de lire de l’audio",
+    "newActionName": "Action",
+    "actionSlot": "Cart d’action : déclenche ses actions quand on appuie",
+    "fireAction": "Déclencher",
+    "actionFailed": "Une action a échoué la dernière fois : {error}",
+    "noActions": "Aucune action",
+    "actionCount": "Actions : {count}",
+    "actionSpan": "sur {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Début : lire le suivant",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Quand",
     "groupCommand": "Commande",
-    "triggerHelp": "Quand l’événement se déclenche : à un moment du fichier, ou quand le cue démarre, se met en pause, reprend ou se termine."
+    "triggerHelp": "Quand l’événement se déclenche : à un moment du fichier, ou quand le cue démarre, se met en pause, reprend ou se termine.",
+    "addAction": "Ajouter une action",
+    "addActionHint": "Ajouter quelque chose que ce cart fait quand on appuie",
+    "noActions": "Aucune action pour l’instant. Ajoutez-en une, puis choisissez ce qu’elle fait et où elle va.",
+    "actionAtOnce": "Immédiatement",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Délai",
+    "actionDelayHelp": "Secondes après l’appui sur le cart ; 0 déclenche immédiatement. Un nouvel appui relance les délais, et Stop ou Tout arrêter annule les actions encore en attente.",
+    "actionTriggerIgnored": "« {trigger} » ne se déclenche jamais sur un cart d’action : il n’a pas d’audio à terminer, mettre en pause ou reprendre. Définissez un délai pour le déclencher à l’appui."
   },
   "eventPlugins": {
     "osc": {

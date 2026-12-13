@@ -127,8 +127,8 @@ export const useCartHotkeys = () => {
         const { findItemByUuid } = useProject();
         const item = findItemByUuid(firstUuid);
         if (item && item.type === 'audio') return item as AudioItem;
-        const { getCartOnlyItem } = useCartItems();
-        const cartItem = getCartOnlyItem(firstUuid);
+        const { getCartOnlyAudio } = useCartItems();
+        const cartItem = getCartOnlyAudio(firstUuid);
         if (cartItem) return cartItem;
       }
     }

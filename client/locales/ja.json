@@ -292,7 +292,15 @@
     "reserved": "このキーの組み合わせは予約されています",
     "resetDefaults": "既定値に戻す",
     "groupSlot": "プレイリストのグループ：このスロットからグループ全体を再生します",
-    "choosePlaylist": "どのプレイリストを開始しますか？"
+    "choosePlaylist": "どのプレイリストを開始しますか？",
+    "newAction": "新しいアクションカート：押すと音声を再生する代わりに操作を実行します",
+    "newActionName": "アクション",
+    "actionSlot": "アクションカート：押すとアクションを実行します",
+    "fireAction": "実行",
+    "actionFailed": "前回アクションが失敗しました：{error}",
+    "noActions": "アクションなし",
+    "actionCount": "アクション：{count}",
+    "actionSpan": "{seconds} 秒間"
   },
   "behaviors": {
     "startPlayNext": "開始：次を再生",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "タイミング",
     "groupCommand": "コマンド",
-    "triggerHelp": "イベントが発生するタイミング：ファイル内の時刻、またはキューの開始・一時停止・再開・終了時。"
+    "triggerHelp": "イベントが発生するタイミング：ファイル内の時刻、またはキューの開始・一時停止・再開・終了時。",
+    "addAction": "アクションを追加",
+    "addActionHint": "このカートを押したときに行うことを追加",
+    "noActions": "まだアクションがありません。追加してから、何をするか・どこへ送るかを選んでください。",
+    "actionAtOnce": "即時",
+    "actionDelayAfter": "+{seconds} 秒",
+    "actionDelay": "遅延",
+    "actionDelayHelp": "カートを押してからの秒数。0 で即時に実行します。もう一度押すと遅延が最初からやり直しになり、停止または全停止でまだ待機中のアクションを取り消します。",
+    "actionTriggerIgnored": "「{trigger}」はアクションカートでは発火しません：終了・一時停止・再開する音声がないためです。押したときに実行するには遅延を設定してください。"
   },
   "eventPlugins": {
     "osc": {

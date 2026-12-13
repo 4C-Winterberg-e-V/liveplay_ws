@@ -292,7 +292,15 @@
     "reserved": "Diese Tastenkombination ist reserviert",
     "resetDefaults": "Auf Standardwerte zurücksetzen",
     "groupSlot": "Playlist-Gruppe: spielt die ganze Gruppe von diesem Slot ab",
-    "choosePlaylist": "Welche Playlist starten?"
+    "choosePlaylist": "Welche Playlist starten?",
+    "newAction": "Neuer Aktions-Cart: löst beim Drücken Aktionen aus, statt Audio abzuspielen",
+    "newActionName": "Aktion",
+    "actionSlot": "Aktions-Cart: löst beim Drücken seine Aktionen aus",
+    "fireAction": "Auslösen",
+    "actionFailed": "Eine Aktion ist zuletzt fehlgeschlagen: {error}",
+    "noActions": "Keine Aktionen",
+    "actionCount": "Aktionen: {count}",
+    "actionSpan": "über {seconds} s"
   },
   "behaviors": {
     "startPlayNext": "Start: Nächstes abspielen",
@@ -1358,7 +1366,15 @@
     },
     "groupWhen": "Wann",
     "groupCommand": "Befehl",
-    "triggerHelp": "Wann das Ereignis auslöst: zu einer Zeit in der Datei oder wenn der Cue startet, pausiert, fortgesetzt wird oder endet."
+    "triggerHelp": "Wann das Ereignis auslöst: zu einer Zeit in der Datei oder wenn der Cue startet, pausiert, fortgesetzt wird oder endet.",
+    "addAction": "Aktion hinzufügen",
+    "addActionHint": "Etwas hinzufügen, das dieser Cart beim Drücken tut",
+    "noActions": "Noch keine Aktionen. Füge eine hinzu und wähle dann, was sie tut und wohin sie geht.",
+    "actionAtOnce": "Sofort",
+    "actionDelayAfter": "+{seconds} s",
+    "actionDelay": "Verzögerung",
+    "actionDelayHelp": "Sekunden nach dem Drücken des Carts; 0 löst sofort aus. Erneutes Drücken startet die Verzögerungen neu, Stopp oder Alles stoppen bricht die noch wartenden Aktionen ab.",
+    "actionTriggerIgnored": "„{trigger}“ löst bei einem Aktions-Cart nie aus: Er hat kein Audio, das enden, pausieren oder fortgesetzt werden könnte. Setze eine Verzögerung, damit sie beim Drücken auslöst."
   },
   "eventPlugins": {
     "osc": {

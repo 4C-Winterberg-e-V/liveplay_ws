@@ -4599,6 +4599,22 @@ bool ProjectState::play_item(const std::string& uuid,
 }
 
 bool ProjectState::stop_item(const std::string& uuid, std::optional<long long> fade_ms) {
+    // An action cart has nothing sounding: stopping it drops the events its
+    // last press still has waiting.
+    {
+        bool action = false;
+        {
+            std::lock_guard lock{mutex_};
+            for_each_item(document_, [&](json& it, const std::string&) {
+                if (it.value("uuid", std::string{}) == uuid &&
+                    it.value("type", std::string{}) == "action") action = true;
+            });
+        }
+        if (action) {
+            events_->cancel_item(uuid);
+            return true;
+        }
+    }
     // A cart bound to a tab stops that tab's run (F-17): whatever of the tab
     // is on air, every cue the run has advanced into (a `continue` tab runs on
     // into the next one), and an advance still waiting out a "wait before
@@ -5468,6 +5484,50 @@ std::string ProjectState::cart_slot_item_uuid(int slot) const {
     return {};
 }
 
+// An action cart: its events, fired now or `time` seconds from now, with no
+// cue behind them. They go through dispatch_event_fires like a cue's, so a
+// missing connection, a failed send or an event that would restart its own
+// cart is reported to the operator the same way.
+bool ProjectState::fire_action_item(const std::string& uuid) {
+  try {
+    std::vector<EventFire> fires;
+    std::string name;
+    {
+        std::lock_guard lock{mutex_};
+        const json* found = nullptr;
+        for_each_item(document_, [&](json& it, const std::string&) {
+            if (!found && it.value("uuid", std::string{}) == uuid &&
+                it.value("type", std::string{}) == "action")
+                found = &it;
+        });
+        if (!found) return false;
+        name = found->value("displayName", std::string{});
+        const auto events = found->contains("events")
+            ? events::ItemEvent::parse_list((*found)["events"])
+            : std::vector<events::ItemEvent>{};
+        for (const auto& ev : events) {
+            // No transport: nothing ends, pauses or resumes.
+            if (ev.trigger != "start" && ev.trigger != "time") continue;
+            EventFire f{uuid, name, ev, "start"};
+            // A delay is a delay: NaN or a negative one fires at once, and
+            // nothing waits longer than an hour (a typo, not a plan).
+            if (ev.trigger == "time" && ev.time > 0.0)
+                f.delay_sec = std::min(ev.time, 3600.0);
+            fires.push_back(std::move(f));
+        }
+    }
+    // A second press starts the sequence again rather than adding a second
+    // copy of whatever the first one still had waiting.
+    events_->cancel_item(uuid);
+    Logger::playback("ACTION: '{}' fires {} event(s)", name, fires.size());
+    dispatch_event_fires(std::move(fires));
+    return true;
+  } catch (const std::exception& e) {
+    Logger::error("ProjectState::fire_action_item('{}') failed: {}", uuid, e.what());
+    return false;
+  }
+}
+
 // Dispatch by item type: audio → play_item; group → walk startBehavior
 // (play-first plays the first child recursively; play-all triggers every
 // child). Mirrors the client's triggerGroup() so auto-next / Up Next
@@ -5535,6 +5595,7 @@ bool ProjectState::trigger_item(const std::string& uuid,
     if (type == "audio") {
         return play_item(uuid, fade_in_override_sec, exclude_from_ducking);
     }
+    if (type == "action") return fire_action_item(uuid);
     if (type == "group") {
         if (child_uuids.empty()) return false;
         // A group that was itself armed as "Up Next" is being started now, so
