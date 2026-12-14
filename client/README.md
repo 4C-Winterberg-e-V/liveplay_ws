@@ -22,7 +22,7 @@ Detached cart/mixer windows and playlist-tab or cart-page pop-outs are additiona
 | Location | Purpose |
 |---|---|
 | `app/app.vue` | Main workspace and top-level window behavior |
-| `app/components/` | Playlist/cart views, mixer controls, the Remote pane (`RemotePane.vue` and its tiles and editor), dialogs and settings panes |
+| `app/components/` | Playlist/cart views, mixer controls, dialogs and settings panes |
 | `app/composables/useLiveplayServer.ts` | HTTP/WebSocket connection and server commands |
 | `app/composables/useProject.ts` | Project state and synchronization |
 | `app/composables/useAudioEngine.ts` | UI-facing playback operations |
@@ -33,15 +33,14 @@ Detached cart/mixer windows and playlist-tab or cart-page pop-outs are additiona
 | `app/composables/useShowTabs.ts` | Playlist tabs and cart pages: which one this window shows, editing, pop-outs, following |
 | `app/composables/useCartHotkeys.ts` | Transport keys, cart position keys and keys pinned to carts |
 | `app/composables/useEvents.ts` | Event plugins, connections, presets and test fires |
-| `app/composables/useRemote.ts` | The Remote pane: its layout, button fires, live fader levels and the level watcher |
 | `app/composables/useMissingMedia.ts` | Missing-media detection and relinking |
 | `app/composables/useMidiController.ts` | MIDI input and bindings |
 | `app/composables/useWorkspaceLayout.ts`, `useMixerView.ts` | Local workspace arrangement |
 | `app/composables/useUiMode.ts` | Per-machine editing/show view |
 | `app/composables/useLocalization.ts` | Translations and locale |
-| `app/utils/` | Meter geometry, DSP display math and shared UI helpers; `hotkeyGuard.ts` decides when a window shortcut stays out of a control's way; `remoteGrid.ts` is the Remote pane's raster (snapping, pushing controls apart) and fader taper |
+| `app/utils/` | Meter geometry, DSP display math and shared UI helpers; `hotkeyGuard.ts` decides when a window shortcut stays out of a control's way |
 | `locales/` | Application locale JSON |
-| `tests/` | Window-bounds, settings-placement, mixer, accent-palette, open-file, audio-format and Remote raster checks |
+| `tests/` | Window-bounds, settings-placement, mixer, accent-palette, open-file and audio-format checks |
 
 Settings panes are Appearance, Playback, Audio & Metering, Hardware Outputs, Keyboard, Control Surfaces, Connections, Project, Server, Accounts and About (the mixer view lives in Appearance; `#/settings/mixer` still lands there). Keep hardware mapping in Hardware Outputs and boot policy in Server; use the ownership guide when adding a field. Long panes are split into `<h4 class="settings-group-title">` groups, and `SettingsScope.vue` badges who a setting belongs to (you, this show, this computer or the server): on the pane title when the whole pane has one owner, otherwise on each group. Every setting carries a one-line `settings-help` description under it.
 

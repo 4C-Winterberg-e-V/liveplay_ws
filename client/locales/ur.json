@@ -1335,11 +1335,7 @@
       "signInLater": "ابھی نہیں",
       "signInDiscard": "تبدیلیاں ترک کریں اور سائن اِن کریں",
       "nameHelp": "کسی ایونٹ کے لیے کنکشن چنتے وقت یہ کنکشن اسی نام سے دکھائی دیتا ہے۔",
-      "enabledHelp": "بند ہونے پر اس کنکشن کو کچھ نہیں بھیجا جاتا اور اس کے ایونٹ نہیں چلتے۔",
-      "remote": "Remote control",
-      "remoteBadge": "Remote",
-      "remoteHelp": "Its actions can be used on the buttons of the Remote pane. Switching this on for any connection shows the Remote pane.",
-      "remoteHelpLevels": "Its actions can be used on the buttons of the Remote pane, and its channels and buses on live faders there. Switching this on for any connection shows the Remote pane."
+      "enabledHelp": "بند ہونے پر اس کنکشن کو کچھ نہیں بھیجا جاتا اور اس کے ایونٹ نہیں چلتے۔"
     },
     "zoom": "زوم",
     "zoomIn": "زوم اِن",
@@ -1392,16 +1388,6 @@
         },
         "value": {
           "label": "قدر"
-        },
-        "scale": {
-          "label": "Sends"
-        },
-        "muteAddress": {
-          "label": "Mute address",
-          "help": "Optional. Leave empty for a fader without a mute button."
-        },
-        "muteValue": {
-          "label": "Muted is"
         }
       },
       "options": {
@@ -1412,19 +1398,7 @@
           "T": "درست",
           "F": "غلط",
           "N": "خالی (Nil)"
-        },
-        "scale": {
-          "fader": "Fader position 0–1 (X32, X Air)",
-          "db": "dB",
-          "gain": "Linear gain (1 = 0 dB)"
-        },
-        "muteValue": {
-          "0": "0 (an ON switch, as on an X32)",
-          "1": "1 (a mute switch)"
         }
-      },
-      "levels": {
-        "level": "Level"
       }
     },
     "midi": {
@@ -1741,6 +1715,7 @@
           "play-pause": "پلے بیک موقوف کریں"
         },
         "tap": {
+          "keep": "تبدیل نہ کریں",
           "0": "اینالاگ اِن",
           "1": "اینالاگ اِن + میوٹ",
           "2": "اِن پٹ",
@@ -1751,8 +1726,7 @@
           "7": "Post EQ + میوٹ",
           "8": "Pre Fader",
           "9": "Pre Fader + میوٹ",
-          "10": "Post Fader",
-          "keep": "تبدیل نہ کریں"
+          "10": "Post Fader"
         },
         "assign": {
           "0": "Main LR",
@@ -1767,88 +1741,7 @@
           "9": "USB 15/16",
           "10": "USB 17/18"
         }
-      },
-      "levels": {
-        "fader": "Fader",
-        "send": "Send level"
       }
-    }
-  },
-  "remote": {
-    "title": "Remote",
-    "editLayout": "Edit layout",
-    "done": "Done",
-    "toolbar": "Arrange the Remote pane",
-    "addButton": "Button",
-    "addFader": "Fader",
-    "addLabel": "Label",
-    "columns": "Columns",
-    "fewerColumns": "Fewer columns",
-    "moreColumns": "More columns",
-    "button": "Button",
-    "fader": "Fader",
-    "label": "Label",
-    "newButton": "New button",
-    "newFader": "New fader",
-    "newLabel": "Section",
-    "noRoom": "There is no room left on the raster. Make a control smaller or remove one.",
-    "noConnections": "No connection is switched on for Remote control yet.",
-    "noLevelConnections": "No connection with live faders (such as an X Air mixer) is switched on for Remote control.",
-    "openConnections": "Open Connections",
-    "unavailableTitle": "No connection is set up for Remote control",
-    "unavailableHint": "In Settings › Connections, edit a connection (your mixer, for example) and switch on Remote control.",
-    "emptyTitle": "Nothing here yet",
-    "emptyHint": "Choose Edit layout to add buttons that run actions and faders that move levels on the desk.",
-    "emptyHintShow": "Leave Show Mode and choose Edit layout to add buttons and faders.",
-    "arrangeLabel": "{name}: drag to move, drag the corner to resize, press to edit",
-    "arrangeHint": "Drag a control to move it, or its corner to resize it; controls in the way move down. Tap one to edit it. With the keyboard: arrow keys move the selected control, Shift+arrows resize it, Enter edits it.",
-    "offlineCount": "{count} not answering",
-    "levelUnknown": "unknown",
-    "mute": "Mute",
-    "unmute": "Unmute",
-    "muteShort": "MUTE",
-    "blocked": {
-      "missing": "Its connection no longer exists.",
-      "disabled": "The connection \"{name}\" is switched off.",
-      "notRemote": "The connection \"{name}\" isn't switched on for Remote control.",
-      "offline": "\"{name}\" isn't answering.",
-      "empty": "This button has nothing to do yet.",
-      "noLevel": "This fader's level isn't available on its connection."
-    },
-    "editor": {
-      "titleButton": "Button",
-      "titleFader": "Fader",
-      "titleLabel": "Label",
-      "close": "Close",
-      "label": "Label",
-      "color": "Colour",
-      "colorDefault": "Theme colour",
-      "colorCustom": "Choose a colour",
-      "icon": "Icon",
-      "iconNone": "No icon",
-      "width": "Width (columns)",
-      "height": "Height (rows)",
-      "narrower": "Narrower",
-      "wider": "Wider",
-      "shorter": "Shorter",
-      "taller": "Taller",
-      "steps": "When pressed",
-      "stepsHelp": "Runs these in order. Passwords and other credentials stay on the connection or its preset.",
-      "addStep": "Add a step",
-      "connection": "Connection",
-      "connectionGone": "(not available for Remote control)",
-      "test": "Test this step now",
-      "testOk": "Sent.",
-      "up": "Move up",
-      "down": "Move down",
-      "removeStep": "Remove this step",
-      "target": "Controls",
-      "levelKind": "Level",
-      "noFeedback": "This connection can't be read back: the fader shows what LivePlay last sent, not moves made on the device.",
-      "delete": "Delete",
-      "deleteConfirm": "Delete this control?",
-      "duplicate": "Duplicate",
-      "save": "Save"
     }
   }
 }

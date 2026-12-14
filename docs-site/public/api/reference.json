@@ -2690,133 +2690,6 @@
     },
     {
       "methods": [
-        "GET",
-        "PUT"
-      ],
-      "path": "/api/project/remote",
-      "title": "Read or replace the Remote layout",
-      "category": "Projects",
-      "auth": "Operator",
-      "apiToken": "GET only (PUT: 403)",
-      "fields": [
-        [
-          "columns",
-          "integer",
-          "No",
-          "4",
-          "PUT: the raster's width in cells, 2..12."
-        ],
-        [
-          "controls",
-          "RemoteControl[]",
-          "No",
-          "[]",
-          "PUT: the complete list of buttons, faders and labels."
-        ]
-      ],
-      "request": {
-        "columns": 4,
-        "controls": [
-          {
-            "id": "c1a2b3c4d",
-            "kind": "action",
-            "label": "Band",
-            "color": "#e0457b",
-            "icon": "music_note",
-            "x": 0,
-            "y": 0,
-            "w": 2,
-            "h": 1,
-            "steps": [
-              {
-                "connectionId": "c1",
-                "action": "snapshot",
-                "options": {
-                  "snapshot": 2
-                }
-              }
-            ]
-          },
-          {
-            "id": "c5e6f7g8h",
-            "kind": "level",
-            "label": "Vox",
-            "x": 2,
-            "y": 0,
-            "w": 1,
-            "h": 3,
-            "connectionId": "c1",
-            "level": "fader",
-            "options": {
-              "strip": "ch/01"
-            }
-          }
-        ]
-      },
-      "response": {
-        "columns": 4,
-        "controls": [
-          {
-            "id": "c1a2b3c4d",
-            "kind": "action",
-            "label": "Band",
-            "color": "#e0457b",
-            "icon": "music_note",
-            "x": 0,
-            "y": 0,
-            "w": 2,
-            "h": 1,
-            "steps": [
-              {
-                "connectionId": "c1",
-                "action": "snapshot",
-                "options": {
-                  "snapshot": 2
-                }
-              }
-            ]
-          },
-          {
-            "id": "c5e6f7g8h",
-            "kind": "level",
-            "label": "Vox",
-            "x": 2,
-            "y": 0,
-            "w": 1,
-            "h": 3,
-            "connectionId": "c1",
-            "level": "fader",
-            "options": {
-              "strip": "ch/01"
-            }
-          }
-        ]
-      },
-      "notes": "The Remote pane's grid, stored at the document root as remote. PUT replaces it and answers with what was stored, after cleaning: unknown kinds and controls without an id are dropped, a repeated id keeps its first control, cells are clamped into the raster (at most 64 rows, 8 rows tall, 256 controls, 16 steps a button, labels 64 bytes), and a step's headers option is dropped (credentials belong on a connection or preset). Overlaps are not resolved here. Broadcasts remote_changed. An ordinary save never changes it. API tokens may read the layout and press its buttons and move its faders, but not change it. The limits are in ProjectHeader.remoteLimits.",
-      "errors": [
-        [
-          "403",
-          "API tokens can't change the Remote layout"
-        ],
-        [
-          "400",
-          "expected an object"
-        ],
-        [
-          "400",
-          "'controls' must be an array"
-        ],
-        [
-          "400",
-          "Handler exception (JSON parsing); message varies."
-        ]
-      ],
-      "relatedSchemas": [
-        "RemoteControl"
-      ]
-    },
-    {
-      "methods": [
         "DELETE"
       ],
       "path": "/api/project/cart/<int>",
@@ -6125,87 +5998,6 @@
           "Handler exception (JSON parsing or type conversion); message varies."
         ]
       ]
-    },
-    {
-      "methods": [
-        "POST"
-      ],
-      "path": "/api/remote/controls/<string>/fire",
-      "title": "Press a Remote button",
-      "category": "Events",
-      "auth": "Operator",
-      "apiToken": "Yes",
-      "fields": [],
-      "request": null,
-      "response": {
-        "ok": true
-      },
-      "notes": "Path: the control's id. Runs the button's steps in order, each as an event through its connection (a step with presetId takes the preset). Every step runs even when an earlier one fails; the first failure is reported as ok=false with error. Always 200 once the control exists. A request not finished within 50 ms answers {\"pending\":true,\"jobId\":\"...\"}; collect the result from GET /api/events/jobs/<id>. A step whose connection is off, missing, or not marked remote fails with a reason.",
-      "errors": [
-        [
-          "404",
-          "no such control"
-        ],
-        [
-          "200",
-          "ok=false: \"this control isn't a button\", \"this button has nothing to do yet\", or a step's error"
-        ]
-      ]
-    },
-    {
-      "methods": [
-        "POST"
-      ],
-      "path": "/api/remote/controls/<string>/level",
-      "title": "Move a Remote fader",
-      "category": "Events",
-      "auth": "Operator",
-      "apiToken": "Yes",
-      "fields": [
-        [
-          "db",
-          "number",
-          "One of",
-          "-",
-          "The level in dB; clamped to the level kind's min..max (and an X Air connection's maxLevelDb)."
-        ],
-        [
-          "muted",
-          "boolean",
-          "One of",
-          "-",
-          "Mute or unmute, where the level kind has a mute."
-        ]
-      ],
-      "request": {
-        "db": -6.5
-      },
-      "response": {
-        "ok": true
-      },
-      "notes": "Path: the fader's control id. The same path as the pane's remote_level message: handed to one writer thread that sends only the latest value per fader, and answered at once. The result reaches every client as remote_levels (levels on success, failed on a refusal from the plugin).",
-      "errors": [
-        [
-          "404",
-          "no such control"
-        ],
-        [
-          "400",
-          "this control isn't a fader"
-        ],
-        [
-          "400",
-          "give 'db', 'muted' or both"
-        ],
-        [
-          "400",
-          "'db' must be a number"
-        ],
-        [
-          "400",
-          "'muted' must be true or false"
-        ]
-      ]
     }
   ],
   "schemas": [
@@ -6569,13 +6361,6 @@
           "Values for the plugin's connectionFields."
         ],
         [
-          "remote",
-          "boolean",
-          "No",
-          "absent",
-          "Offered on the Remote pane. The pane shows in the workspace only while an enabled connection has it."
-        ],
-        [
           "presets",
           "array",
           "No",
@@ -6629,75 +6414,6 @@
           "Yes",
           "-",
           "id, label, optional summary template, fields."
-        ],
-        [
-          "levels",
-          "array",
-          "No",
-          "absent",
-          "Live levels the Remote pane can draw a fader for: {id, label, summary?, min, max, unit, mute (boolean or a field id), feedback, fields}. See docs/EVENT_PLUGINS.md, \"Live levels\"."
-        ]
-      ]
-    },
-    {
-      "name": "RemoteControl",
-      "description": "One control on the Remote pane's raster: a button that fires steps, a fader for a live level, or a label.",
-      "fields": [
-        [
-          "id",
-          "string",
-          "Yes",
-          "-",
-          "Unique in the layout; up to 64 bytes."
-        ],
-        [
-          "kind",
-          "string",
-          "Yes",
-          "-",
-          "action, level or label."
-        ],
-        [
-          "label",
-          "string",
-          "No",
-          "\"\"",
-          "Up to 64 bytes."
-        ],
-        [
-          "color",
-          "string",
-          "No",
-          "absent",
-          "#rrggbb."
-        ],
-        [
-          "icon",
-          "string",
-          "No",
-          "absent",
-          "A Material Symbols name (buttons)."
-        ],
-        [
-          "x, y, w, h",
-          "integer",
-          "No",
-          "0, 0, 1, 1",
-          "Position and span in cells; x + w within columns, h at most 8."
-        ],
-        [
-          "steps",
-          "array",
-          "action",
-          "[]",
-          "{connectionId, action, presetId?, options}, fired in order. The plugin is the connection's."
-        ],
-        [
-          "connectionId, level, options",
-          "string, string, object",
-          "level",
-          "-",
-          "The connection, one of its plugin's levels ids (EventPlugin.levels), and that kind's field values."
         ]
       ]
     },
@@ -6816,13 +6532,6 @@
           "No",
           "{}",
           "Raw slot → key binding that fires that cart from any page. Managed through /api/project/cart-keys."
-        ],
-        [
-          "remote",
-          "object",
-          "No",
-          "absent",
-          "The Remote pane's layout: {columns, controls: RemoteControl[]}. Managed through /api/project/remote."
         ]
       ]
     },
@@ -6920,20 +6629,6 @@
           "Yes",
           "-",
           "The limits on tabs and pages, defined by the server."
-        ],
-        [
-          "remote",
-          "object",
-          "No",
-          "absent",
-          "The Remote pane's layout, as GET /api/project/remote."
-        ],
-        [
-          "remoteLimits",
-          "object",
-          "Yes",
-          "-",
-          "minColumns, maxColumns, maxRows, maxRowSpan, maxControls, maxSteps, maxLabelBytes."
         ]
       ]
     },
@@ -8900,59 +8595,6 @@
         },
         "reply": "doc_patch client_view_id with this connection's id; everyone gets client_views.",
         "notes": "Only so another operator can choose to follow it. Never stored in the show."
-      },
-      {
-        "type": "remote_watch",
-        "purpose": "Open or close a Remote pane",
-        "fields": [
-          [
-            "on",
-            "boolean",
-            "Yes",
-            "-",
-            "true while this window shows a Remote pane."
-          ]
-        ],
-        "example": {
-          "type": "remote_watch",
-          "on": true
-        },
-        "reply": "With on=true, a full remote_levels doc_patch (full: true) with every level known.",
-        "notes": "While at least one session watches, the server reads every fader's level from its device about four times a second and broadcasts what changed; with none, it stops. A session that disconnects stops watching."
-      },
-      {
-        "type": "remote_level",
-        "purpose": "Move a Remote fader or its mute",
-        "fields": [
-          [
-            "controlId",
-            "string",
-            "Yes",
-            "-",
-            "A level control's id."
-          ],
-          [
-            "db",
-            "number",
-            "One of",
-            "-",
-            "Level in dB; clamped to the kind's range."
-          ],
-          [
-            "muted",
-            "boolean",
-            "One of",
-            "-",
-            "Mute state."
-          ]
-        ],
-        "example": {
-          "type": "remote_level",
-          "controlId": "c5e6f7g8h",
-          "db": -6.5
-        },
-        "reply": "No direct reply; every client hears remote_levels. {\"type\":\"error\"} without controlId or a value.",
-        "notes": "Sent many times a second while dragging; only the latest value per control is sent to the device. See POST /api/remote/controls/<id>/level."
       }
     ],
     "events": [
@@ -10185,73 +9827,6 @@
           "id": 3
         },
         "notes": "Direct reply to set_view, so a client can leave itself out of a list of operators to follow."
-      },
-      {
-        "op": "remote_changed",
-        "purpose": "Remote layout replaced",
-        "fields": [
-          [
-            "remote",
-            "object",
-            "Yes",
-            "-",
-            "The stored layout, {columns, controls}."
-          ]
-        ],
-        "example": {
-          "type": "doc_patch",
-          "op": "remote_changed",
-          "remote": {
-            "columns": 4,
-            "controls": []
-          }
-        },
-        "notes": "Follows PUT /api/project/remote."
-      },
-      {
-        "op": "remote_levels",
-        "purpose": "Remote fader levels changed",
-        "fields": [
-          [
-            "levels",
-            "object",
-            "Yes",
-            "-",
-            "Control id → {db?, muted?}: only the ones that changed, unless full."
-          ],
-          [
-            "offline",
-            "object",
-            "No",
-            "absent",
-            "Connection id → why it isn't answering: the whole current set, sent whenever it changes."
-          ],
-          [
-            "failed",
-            "object",
-            "No",
-            "absent",
-            "Control id → why a move was refused."
-          ],
-          [
-            "full",
-            "boolean",
-            "No",
-            "absent",
-            "true: levels holds everything known (the answer to remote_watch)."
-          ]
-        ],
-        "example": {
-          "type": "doc_patch",
-          "op": "remote_levels",
-          "levels": {
-            "c5e6f7g8h": {
-              "db": -6.5,
-              "muted": false
-            }
-          }
-        },
-        "notes": "From the writer after a move, and from the watcher when a level moved at the device. For 0.8 s after a move is sent, the watcher's reading of that fader is ignored, so a dragged fader doesn't jump back."
       }
     ]
   }
