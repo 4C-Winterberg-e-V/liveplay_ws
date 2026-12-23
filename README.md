@@ -101,6 +101,8 @@ Phone remote **only works with accounts**. It cannot be switched on without them
 
 On a phone the window shows one pane at a time, with GO and Stop at the bottom and tabs to switch between the playlist, cart and mixer. The phone's mixer lists each bus as a row with a fader across the screen's width; Preview and Master stay pinned at the bottom. Drag a fader sideways to move it (a vertical swipe scrolls the list instead), or tap the level for ±½, ±1 and ±3 dB steps and 0 dB. In Show Mode the phone's mixer offers only levels, MUTE and PFL; outside Show Mode the level menu also has balance and the way into the channel. Each device keeps its own Show Mode unless **Follow the show's Show Mode** is ticked under Appearance. The page can be added to the home screen. Behind a reverse proxy, add its host name under **Behind a Reverse Proxy → Extra host names**.
 
+Reaching the show from outside its network, over the internet, is being worked on: [how it will work](docs/REMOTE_OVER_INTERNET.md).
+
 ## Troubleshooting
 
 | Symptom | Check |

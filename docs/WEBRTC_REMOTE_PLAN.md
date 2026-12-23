@@ -273,13 +273,40 @@ code to GO under `/liveplay/remote/`, locally.
 
 ### Phase 6: Hardening and field test
 
-- [ ] Tests with packet loss, high latency, dropped connections and malformed
+- [x] Tests with packet loss, high latency, dropped connections and malformed
       messages, followed by a security review
-- [ ] Make the first visit lighter: the icon font alone is 5 MB, a long wait on a
+- [x] Make the first visit lighter: the icon font alone is 5 MB, a long wait on a
       weak mobile connection
 - [ ] Field test with an iPhone and an Android phone on mobile data
-- [ ] Documentation and privacy notice: the matchmaker and the STUN provider see
-      IP addresses
+- [x] Documentation and privacy notice: the matchmaker and the STUN provider see
+      IP addresses ([guide](REMOTE_OVER_INTERNET.md))
+
+Only the field test is left. It needs a deployed matchmaker and join page, so the
+first open decision below has to be made first.
+
+- **Bad networks.** `webrtc-network-e2e.mjs` puts a relay that loses, delays and
+  doubles packets between a real browser and the server. Mobile data (50 ± 25 ms,
+  2% lost): a start takes about 0.2 s. A very weak signal (150 ± 100 ms, 12%
+  lost): up to 1 s, and joining takes about 10 s. At first most starts came too
+  late there, because levels queued up ahead of the commands. The browser now
+  confirms the levels it gets, and the server keeps only a few on the way.
+- **Malformed messages.** `webrtc_host_test.cpp` sends every command and the most
+  important requests with wrong, missing and enormous values.
+- **Security review.** Nobody got in without the code, or past the list of what
+  may be asked for. Found and fixed:
+  - The code alone was enough to fill the show computer's memory and disk through
+    the log. Lines are now cut and can't be forged, the file is limited while the
+    server runs, and whoever keeps asking without signing in is hung up on.
+  - A signed-in person could crash the server with a deeply nested message, or
+    break the show for everybody with a cue field of the wrong type. Over the
+    internet both are refused.
+  - Somebody with the code could keep others out, with wrong passwords or by
+    taking every place for signing in. Wrong passwords now count per account, and
+    whoever has been signing in longest makes room after 20 seconds.
+  - A link can lead to somebody else's server. The sign-in now says to compare the
+    code first.
+- **First visit.** The join page has only the icons and fonts it uses: 0.3 MB
+  instead of 5.7 MB. The whole page went from 53 MB to 4.5 MB.
 
 ## Risks
 
