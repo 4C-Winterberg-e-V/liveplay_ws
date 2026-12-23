@@ -355,9 +355,19 @@ static void run(const std::filesystem::path& dir) {
     check("counted", status()["connections"] == 1);
     check("sees the show", b.call("GET", "/api/project").status == 200);
     check("gets the state", wait_for([&] { return b.heard("playback_snapshot"); }));
-    b.meters = 0;
-    std::this_thread::sleep_for(2s);
-    check("levels, about ten a second", b.meters >= 10 && b.meters <= 30, std::to_string(b.meters.load()));
+    {
+        // Against what the server sends in that time: a slow machine sends less.
+        std::atomic<int> sent{0};
+        const auto s = server.open_peer_socket("probe", b.token,
+            {[](std::string) {}, [](const std::string&) {}, [&](const std::string&) { ++sent; }});
+        b.meters = 0;
+        std::this_thread::sleep_for(2s);
+        const int got = b.meters, want = sent;
+        server.peer_socket_closed(s.socket, "done");
+        check("levels, ten a second at most, and most of them arrive",
+              got > 0 && got <= 25 && got * 10 >= want * 7,
+              std::to_string(got) + " of " + std::to_string(want));
+    }
     check("and not among the commands", !b.heard(R"("type":"meters")"));
     b.say({{"type", "set_show_mode"}, {"enabled", true}});
     check("a command works, and the change comes back",
