@@ -1,5 +1,6 @@
 // Phone remote: the server hands its UI to browsers on the network, which
-// sign in with an account. Without accounts no phone gets in.
+// sign in with an account. Without accounts no phone gets in, neither on the
+// network nor through the Cloudflare Tunnel.
 //
 // What this pins:
 //   • OFF BY DEFAULT. No UI is served, and nothing about the existing posture
@@ -15,6 +16,11 @@
 //   • Accounts switched off later: a phone gets the page and the public routes,
 //     no control, no socket, no account of its own making; an open socket
 //     closes. Clients that are not browsers keep the open posture.
+//   • The tunnel (Cf-Connecting-Ip / Cf-Ray, or its host name): everything
+//     needs an account, browser or not, and nothing comes through while phone
+//     remote is off. Wrong passwords throttle that visitor, not this desk.
+//     Only somebody signed in learns its address. Switching phone remote or
+//     accounts off closes its sockets.
 //   • The old pairing routes are gone; a file from the PIN version loads
 //     without its PIN. State survives a restart.
 //
@@ -50,6 +56,8 @@ if (!process.argv[3]) {
   fs.writeFileSync(path.join(WEB_ROOT, 'manifest.webmanifest'), '{}');
 }
 
+// A request that came through cloudflared: Cloudflare stamps these.
+const TUNNEL = { 'Cf-Connecting-Ip': '203.0.113.7', 'Cf-Ray': '8f00e2a1b2c3d4e5-AMS' };
 const PHONE = { Origin: `http://192.168.1.50:${PORT}`, 'X-Forwarded-For': '192.168.1.77' };
 
 let failures = 0;
@@ -89,8 +97,8 @@ function raw(p, headers = {}) {
   });
 }
 
-// Several requests over ONE kept-alive connection, the way a browser and a
-// reverse proxy send them. Statuses in order; 0 for a lost one.
+// Several requests over ONE kept-alive connection, the way a browser and
+// Cloudflare's tunnel send them. Statuses in order; 0 for a lost one.
 async function sameConnection(paths, headers = {}) {
   const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
   const sockets = new Set();
@@ -276,10 +284,59 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     r = await req('/api/remote/devices', { method: 'DELETE', token: deskToken });
     ok('gone: DELETE /api/remote/devices', r.status === 404 || r.status === 405, `status ${r.status}`);
 
+    // ---- the tunnel -----------------------------------------------------------
+    r = await patch({ tunnelHost: '203.0.113.9' });
+    ok('tunnel: an IP is not a tunnel host', r.status === 400, `status ${r.status}`);
+    r = await raw('/api/health', { Host: 'remote.example.org' });
+    ok('tunnel: its host is foreign until it is set', r.status === 403, `status ${r.status}`);
+    r = await patch({ tunnelHost: 'Remote.Example.org' });
+    ok('tunnel: an administrator sets the host', r.status === 200 && r.body.tunnelHost === 'remote.example.org',
+       JSON.stringify(r.body.tunnelHost));
+    r = await raw('/api/health', { Host: 'remote.example.org' });
+    ok('tunnel: its host is answered', r.status === 200, `status ${r.status}`);
+    r = await req('/', { headers: TUNNEL });
+    ok('tunnel: the sign-in page loads', r.status === 200, `status ${r.status}`);
+    r = await req('/api/remote/status', { headers: TUNNEL });
+    ok('tunnel: status says so, and gives strangers no address',
+       r.body.viaTunnel === true && r.body.authRequired === true && r.body.needsAccounts === false && !r.body.tunnelUrl,
+       JSON.stringify(r.body));
+    r = await req('/api/remote/status', { headers: PHONE });
+    ok('tunnel: no address for a stranger on the Wi-Fi either', r.body.viaTunnel === false && !r.body.tunnelUrl,
+       JSON.stringify(r.body));
+    r = await req('/api/remote/status', { headers: PHONE, token: phoneToken });
+    ok('tunnel: a signed-in phone learns the address', r.body.tunnelUrl === 'https://remote.example.org',
+       JSON.stringify(r.body));
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL });
+    ok('tunnel: signing in is required', r.status === 401, `status ${r.status}`);
+    const anonTun = await connect({ headers: TUNNEL });
+    ok('tunnel: no socket without signing in', !anonTun.opened && anonTun.status === 401, `${anonTun.status}`);
+    close(anonTun);
+    for (let i = 0; i < 5; i++)
+      await req('/api/auth/login', { method: 'POST', headers: TUNNEL, body: { ...ADMIN, password: 'wrong-' + i } });
+    r = await req('/api/auth/login', { method: 'POST', headers: TUNNEL, body: ADMIN });
+    ok('tunnel: wrong passwords throttle that visitor', r.status === 429, `status ${r.status}`);
+    r = await req('/api/auth/login', { method: 'POST', body: ADMIN });
+    ok('…not this desk', r.status === 200, `status ${r.status}`);
+    r = await req('/api/auth/login', { method: 'POST', headers: { ...TUNNEL, 'Cf-Connecting-Ip': '198.51.100.4' },
+                                       body: ADMIN });
+    ok('tunnel: another visitor signs in', r.status === 200 && !!r.body.token, `status ${r.status}`);
+    const awayToken = r.body.token;
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL, token: awayToken });
+    ok('tunnel: a signed-in phone controls', r.status === 200, `status ${r.status}`);
+    // No Origin: tied to the tunnel by how it came in, not by being a browser.
+    let awayWs = await connect({ token: awayToken, headers: TUNNEL });
+    ok('tunnel: a signed-in phone opens a socket', awayWs.opened, `${awayWs.status}`);
+
     // ---- switching off closes the phone, not the desk ------------------------
     r = await patch({ enabled: false });
     ok('switched off', r.status === 200 && r.body.enabled === false);
     ok('switching off closes the phone\'s socket', await waitClosed(phoneWs));
+    ok('…and the tunnel\'s', await waitClosed(awayWs));
+    r = await req('/api/health', { headers: TUNNEL });
+    ok('tunnel: off means nothing comes through', r.status === 403, `status ${r.status}`);
+    const offWs = await connect({ token: awayToken, headers: TUNNEL });
+    ok('tunnel: …no socket either', !offWs.opened && offWs.status === 403, `${offWs.status}`);
+    close(offWs);
     ok('…but not the desk\'s (no web Origin)', native.ws.readyState === WebSocket.OPEN);
     close(native);
     r = await req('/');
@@ -287,12 +344,15 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     await patch({ enabled: true });
     phoneWs = await connect({ token: phoneToken, headers: PHONE });
     ok('back on, the phone reconnects', phoneWs.opened, `${phoneWs.status}`);
+    awayWs = await connect({ token: awayToken, headers: TUNNEL });
+    ok('…through the tunnel too', awayWs.opened, `${awayWs.status}`);
 
     // ---- accounts switched off while phone remote is on -----------------------
     r = await req('/api/auth/required', { method: 'PATCH', token: deskToken,
                                           body: { required: false, password: ADMIN.password } });
     ok('accounts switched off', r.status === 200 && r.body.authRequired === false, `status ${r.status}`);
     ok('…closes the phone\'s socket', await waitClosed(phoneWs));
+    ok('…and the tunnel\'s', await waitClosed(awayWs));
     r = await req('/', { headers: PHONE });
     ok('no accounts: the page still loads (to say why)', r.status === 200, `status ${r.status}`);
     r = await req('/api/remote/status', { headers: PHONE });
@@ -307,6 +367,28 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     r = await req('/api/users', { method: 'POST', headers: PHONE,
                                   body: { name: 'phone', password: 'phone-password-1' } });
     ok('no accounts: a phone cannot make one', r.status === 403, `status ${r.status}`);
+    r = await req('/', { headers: TUNNEL });
+    ok('tunnel, no accounts: the page still loads (to say why)', r.status === 200, `status ${r.status}`);
+    r = await req('/api/remote/status', { headers: TUNNEL });
+    ok('tunnel, no accounts: it is told so, without the address',
+       r.body.viaTunnel === true && r.body.needsAccounts === true && !r.body.tunnelUrl, JSON.stringify(r.body));
+    r = await raw('/api/remote/status', { Host: 'remote.example.org' });
+    ok('tunnel, no accounts: by its host name alone, too', JSON.parse(r.body).needsAccounts === true, r.body);
+    r = await req('/api/transport/stop_all', { method: 'POST', headers: TUNNEL, token: awayToken });
+    ok('tunnel, no accounts: no control, browser or not', r.status === 403, `status ${r.status}`);
+    r = await raw('/api/project', { Host: 'remote.example.org' });
+    ok('tunnel, no accounts: …by its host name alone, too', r.status === 403, `status ${r.status}`);
+    r = await req('/api/users', { method: 'POST', headers: TUNNEL,
+                                  body: { name: 'intruder', password: 'intruder-password' } });
+    ok('tunnel, no accounts: nobody makes one from the internet', r.status === 403, `status ${r.status}`);
+    r = await req('/api/remote', { headers: TUNNEL });
+    ok('tunnel, no accounts: settings refused', r.status === 403, `status ${r.status}`);
+    const tunWs = await connect({ headers: TUNNEL });
+    ok('tunnel, no accounts: no socket', !tunWs.opened && tunWs.status === 403, `${tunWs.status}`);
+    close(tunWs);
+    await req('/api/remote', { method: 'PATCH', body: { tunnelHost: null } });
+    r = await raw('/api/health', { Host: 'remote.example.org' });
+    ok('tunnel: a closed tunnel\'s host is foreign again', r.status === 403, `status ${r.status}`);
     r = await req('/api/transport/stop_all', { method: 'POST' });
     ok('a client without a web Origin (Companion) is unaffected', r.status === 200);
     const companion = await connect();
@@ -316,13 +398,14 @@ const close = c => { try { c && c.ws && c.ws.close(); } catch { /* gone */ } };
     ok('no accounts: it cannot be switched on again', r.status === 409, `status ${r.status}`);
 
     // ---- restart ------------------------------------------------------------
-    await req('/api/remote', { method: 'PATCH', body: { allowedHosts: ['show.example.org'] } });
+    await req('/api/remote', { method: 'PATCH', body: { allowedHosts: ['show.example.org'],
+                                                               tunnelHost: 'remote.example.org' } });
     await stop();
     ok('server restarts', await start());
     r = await req('/api/remote');
-    ok('on/off and the host names survive a restart',
+    ok('on/off, the host names and the tunnel host survive a restart',
        r.body.enabled === true && JSON.stringify(r.body.allowedHosts) === '["show.example.org"]' &&
-       !('tunnelHost' in r.body), JSON.stringify(r.body));
+       r.body.tunnelHost === 'remote.example.org', JSON.stringify(r.body));
 
     // ---- a file from the PIN version ------------------------------------------
     await stop();
