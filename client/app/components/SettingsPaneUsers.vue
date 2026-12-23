@@ -500,7 +500,7 @@
               </span>
             </span>
             <span class="settings-row-sub">
-              {{ c.remoteIp }}
+              {{ String(c.remoteIp).startsWith('webrtc:') ? t('internet.title') : c.remoteIp }}
               ·
               {{ t('clients.connected', { when: sinceLabel(c.connectedSeconds) }) }}
               ·
