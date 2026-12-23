@@ -184,6 +184,7 @@ add_executable(liveplay-server
     src/core/output_map.cpp
     src/core/user_store.cpp
     src/core/remote_access.cpp
+    src/core/peer_policy.cpp
     src/core/secrets.cpp
     src/core/user_prefs.cpp
     src/core/server_config.cpp
@@ -345,6 +346,31 @@ if(LIVEPLAY_BUILD_TESTS)
         target_link_libraries(liveplay-remote-access-tests PRIVATE sodium Threads::Threads)
     endif()
     add_test(NAME remote_access COMMAND liveplay-remote-access-tests)
+
+    # Browsers on the internet (WebRTC): what they may ask for.
+    add_executable(liveplay-peer-policy-tests
+        tests/peer_policy_test.cpp
+        src/core/peer_policy.cpp
+    )
+    target_include_directories(liveplay-peer-policy-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(liveplay-peer-policy-tests PRIVATE nlohmann_json::nlohmann_json)
+    add_test(NAME peer_policy COMMAND liveplay-peer-policy-tests)
+
+    # The same, asked of a whole running server: built from everything
+    # liveplay-server is, except its main() and tray icon.
+    get_target_property(_peer_sources liveplay-server SOURCES)
+    list(FILTER _peer_sources EXCLUDE REGEX "main\\.cpp$|tray|\\.rc$")
+    get_target_property(_peer_libs liveplay-server LINK_LIBRARIES)
+    add_executable(liveplay-peer-access-tests tests/peer_access_test.cpp ${_peer_sources})
+    target_include_directories(liveplay-peer-access-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_compile_definitions(liveplay-peer-access-tests PRIVATE
+        $<TARGET_PROPERTY:liveplay-server,COMPILE_DEFINITIONS>)
+    target_link_libraries(liveplay-peer-access-tests PRIVATE ${_peer_libs})
+    add_test(NAME peer_access COMMAND liveplay-peer-access-tests)
 
     # Mixer strip gain / fade envelope (peek vs. advance).
     # Also covers the PFL monitor taps, which is why limiter.cpp is here: it

@@ -104,10 +104,14 @@
 #include "liveplay/core/user_store.hpp"
 
 #include <atomic>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
+
+namespace crow::websocket { struct connection; }
 
 namespace liveplay::net {
 
@@ -175,6 +179,45 @@ public:
     bool start();
     void stop();
 
+    // ---- Browsers on the internet (WebRTC) -------------------------------
+    // The only way in for one. Both ends run through the same checks as the
+    // venue network, plus core/peer_policy.hpp: an account is always needed,
+    // and only what runs the show is allowed. `peer_id` names the connection
+    // in logs and in the client list. Call from any thread.
+    static constexpr std::size_t kMaxPeerMessageBytes = 1024 * 1024;
+
+    struct PeerRequest {
+        std::string method;   // "GET", "POST", ...
+        std::string url;      // path and query
+        std::string body;     // JSON, or empty
+        std::string token;    // from /api/auth/login, or empty
+    };
+    struct PeerResponse {
+        int         status = 0;
+        std::string content_type;
+        std::string body;
+    };
+    PeerResponse handle_peer_request(const std::string& peer_id, const PeerRequest& request);
+
+    // The live connection: the messages /ws carries. Both functions are called
+    // with the server's locks held, so they must hand over and return: no
+    // blocking, and no call back into this class. They can already be called
+    // before open_peer_socket() has returned. close() asks for the end;
+    // the caller answers with peer_socket_closed(), also after an end of its
+    // own. After stop() no more is needed.
+    struct PeerSocket {
+        std::function<void(std::string text)>          send;
+        std::function<void(const std::string& reason)> close;
+    };
+    struct PeerSocketResult {
+        int           status = 0;   // 200, or the HTTP status /ws would refuse with
+        std::uint64_t socket = 0;   // for the two calls below
+    };
+    PeerSocketResult open_peer_socket(const std::string& peer_id, const std::string& token,
+                                      PeerSocket io);
+    void peer_socket_message(std::uint64_t socket, const std::string& text);
+    void peer_socket_closed(std::uint64_t socket, const std::string& reason);
+
 private:
     audio::AudioEngine& engine_;
     core::ProjectState& state_;
@@ -189,6 +232,12 @@ private:
     // header and out of every file that only needs to start/stop the server.
     struct Impl;
     std::unique_ptr<Impl> impl_;
+
+    // The life of a socket, whichever way it came in.
+    struct WebSocketAuth;
+    void ws_opened(crow::websocket::connection& conn, std::unique_ptr<WebSocketAuth> auth);
+    void ws_closed(crow::websocket::connection& conn, const std::string& reason);
+    void ws_message(crow::websocket::connection& conn, const std::string& data);
 
     void install_routes();
     void broadcast_loop();

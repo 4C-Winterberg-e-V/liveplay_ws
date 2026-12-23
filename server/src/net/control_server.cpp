@@ -16,6 +16,7 @@
 #endif
 
 #include "liveplay/net/control_server.hpp"
+#include "liveplay/core/peer_policy.hpp"
 #include "liveplay/core/remote_access.hpp"
 #include "liveplay/logger.hpp"
 #include "liveplay/meta/metadata.hpp"
@@ -50,6 +51,7 @@
 #include <optional>
 #include <random>
 #include <set>
+#include <shared_mutex>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -108,6 +110,9 @@ struct AuthGuard {
     std::vector<std::string> machine_names;
 
     void before_handle(crow::request& req, crow::response& res, context& ctx);
+    // A browser on the internet (WebRTC): true when it may go on to the checks
+    // everyone gets, false when it has been answered.
+    bool admit_peer(crow::request& req, crow::response& res) const;
     // Stamps the CORS headers on EVERY response. It has to live here rather
     // than in a route: Crow answers every OPTIONS request itself inside
     // handle_initial() (a 204 with only an Allow header) before any user rule
@@ -116,6 +121,37 @@ struct AuthGuard {
     // 404/405 bodies and AuthGuard's early 401/403.
     void after_handle(crow::request& req, crow::response& res, context&);
 };
+
+// Who a socket was opened as, handed from the handshake to ws_opened().
+struct ControlServer::WebSocketAuth {
+    core::UserStore::Principal principal;
+    std::string credential;
+    bool        remote_browser = false;
+    bool        peer           = false;
+};
+
+// A WebRTC connection in the shape of a WebSocket, so sessions and broadcasts
+// treat it like any other client.
+namespace {
+class PeerConnection final : public crow::websocket::connection {
+public:
+    PeerConnection(std::string address, ControlServer::PeerSocket io)
+        : address_(std::move(address)), io_(std::move(io)) { userdata(nullptr); }
+
+    void send_text(std::string msg) override { io_.send(std::move(msg)); }
+    void close(const std::string& reason, std::uint16_t) override { io_.close(reason); }
+    std::string get_remote_ip() override { return address_; }
+    std::string get_subprotocol() const override { return {}; }
+    // The server only ever sends text, and WebRTC has its own keepalive.
+    void send_binary(std::string) override {}
+    void send_ping(std::string) override {}
+    void send_pong(std::string) override {}
+
+private:
+    std::string               address_;
+    ControlServer::PeerSocket io_;
+};
+} // namespace
 
 // Pimpl: all Crow + WebSocket state lives here so crow.h stays out of the
 // public header.
@@ -226,6 +262,8 @@ struct ControlServer::Impl {
         // switching phone remote (or accounts) off closes it. remote_browser:
         // a web page on another device, signed in while phone remote was on.
         bool          remote_browser = false;
+        // A browser on the internet (WebRTC). Closed when accounts go off.
+        bool          peer = false;
 
         // ---- User tier, persistent half (U4) ------------------------------
         // The meter display unit this operator's stored profile asks for, or
@@ -246,11 +284,6 @@ struct ControlServer::Impl {
         // operator can look at a different bus.
         std::string   analyser_bus;
     };
-    struct WebSocketAuth {
-        core::UserStore::Principal principal;
-        std::string credential;
-        bool        remote_browser = false;
-    };
     std::unordered_map<crow::websocket::connection*, ClientSession> ws_clients;
 
     // Phone remote state (remote-access.json) and this machine's names for
@@ -269,11 +302,23 @@ struct ControlServer::Impl {
             s.auth_rejected = true;
             return false;
         }
-        if (!users.auth_required()) return true;
+        if (!users.auth_required()) {
+            s.auth_rejected = s.peer;
+            return !s.peer;
+        }
         if (!s.credential.empty() && users.verify_token(s.credential)) return true;
         s.auth_rejected = true;
         return false;
     }
+    // Browsers on the internet (WebRTC), by the id open_peer_socket() gave out.
+    // peer_gate is held shared by every call a peer makes, and alone by stop(),
+    // so none is still running when the server goes away. Under peers_mutex:
+    // the map. ws_mutex may be taken inside peer_gate, never the reverse.
+    std::shared_mutex peer_gate;
+    std::mutex        peers_mutex;
+    std::uint64_t     next_peer_socket = 1;
+    std::unordered_map<std::uint64_t, std::shared_ptr<PeerConnection>> peers;
+
     // Monotonic, never reused within a process run, so a session id in a log
     // line always means one connection. Guarded by ws_mutex.
     std::uint64_t next_client_id = 1;
@@ -564,7 +609,8 @@ constexpr int  kLoginBlockSeconds        = 30;
 constexpr std::size_t kLoginAttemptsMax  = 4096;
 
 // Seconds this address must wait, or 0 if it may try now.
-int login_block_remaining(const std::string& ip) {
+int login_block_remaining(const std::string& address) {
+    const std::string ip = core::login_throttle_key(address);
     std::lock_guard lock{g_login_mutex};
     const auto it = g_login_attempts.find(ip);
     if (it == g_login_attempts.end()) return 0;
@@ -574,7 +620,8 @@ int login_block_remaining(const std::string& ip) {
         it->second.blocked_until - now).count()) + 1;
 }
 
-void login_note_failure(const std::string& ip) {
+void login_note_failure(const std::string& address) {
+    const std::string ip = core::login_throttle_key(address);
     std::lock_guard lock{g_login_mutex};
     if (g_login_attempts.size() >= kLoginAttemptsMax) g_login_attempts.clear();
     auto& a = g_login_attempts[ip];
@@ -585,7 +632,8 @@ void login_note_failure(const std::string& ip) {
     }
 }
 
-void login_note_success(const std::string& ip) {
+void login_note_success(const std::string& address) {
+    const std::string ip = core::login_throttle_key(address);
     std::lock_guard lock{g_login_mutex};
     g_login_attempts.erase(ip);
 }
@@ -1118,8 +1166,29 @@ void AuthGuard::after_handle(crow::request& req, crow::response& res, context& c
     }
 }
 
+bool AuthGuard::admit_peer(crow::request& req, crow::response& res) const {
+    const char* why = nullptr;
+    // The join code alone is never enough. With accounts off there is nobody
+    // to sign in as, so nothing is answered, not even the public routes.
+    if (!users->auth_required())
+        why = "remote access over the internet needs accounts";
+    else if (!core::peer_may_request(crow::method_name(req.method), req.url, req.body))
+        why = "this is not available over the internet";
+    if (!why) return true;
+    Logger::warn("{} {} refused from {}: {}", crow::method_name(req.method), req.url,
+                 req.remote_ip_address, why);
+    res = json_err(403, why);
+    res.end();
+    return false;
+}
+
 void AuthGuard::before_handle(crow::request& req, crow::response& res, context& ctx) {
     if (!users) return;
+
+    // Ahead of everything below, which lets preflights, public routes and the
+    // renderer's files through.
+    const bool is_peer = core::is_peer_address(req.remote_ip_address);
+    if (is_peer && !admit_peer(req, res)) return;
 
     // A CORS preflight carries no credentials by design — the browser strips
     // them — so refusing it would only turn every cross-origin call into an
@@ -1176,6 +1245,14 @@ void AuthGuard::before_handle(crow::request& req, crow::response& res, context& 
         // 403 that means "you are logged in and this is still not yours".
         res = json_err(401, "authentication required");
         res.add_header("WWW-Authenticate", "Bearer");
+        res.end();
+        return;
+    }
+
+    // The internet is for people. A token sits in somebody's configuration
+    // file, and must not be worth more to whoever finds it there.
+    if (is_peer && principal->is_api()) {
+        res = json_err(403, "API tokens can't be used over the internet");
         res.end();
         return;
     }
@@ -1336,6 +1413,21 @@ void ControlServer::stop() {
     if (impl_->broadcast_thread.joinable()) impl_->broadcast_thread.join();
     if (impl_->waveform_thread.joinable())  impl_->waveform_thread.join();
     if (impl_->app_thread.joinable())       impl_->app_thread.join();
+    // Browsers on the internet. running_ is false, so taking the gate waits for
+    // the calls still running and no more come in.
+    {
+        decltype(impl_->peers) peers;
+        {
+            std::unique_lock gate{impl_->peer_gate};
+            std::lock_guard  lock{impl_->peers_mutex};
+            peers.swap(impl_->peers);
+        }
+        {
+            std::lock_guard lock{impl_->ws_mutex};
+            for (const auto& [_, conn] : peers) impl_->ws_clients.erase(conn.get());
+        }
+        for (const auto& [_, conn] : peers) conn->close("the server is stopping", 1001);
+    }
     // A Test or Discover still running calls into the project. Destroying its
     // future waits for it, outside the lock.
     {
@@ -6341,7 +6433,7 @@ void ControlServer::install_routes() {
           // then refuses would leak on every rejected handshake. With
           // authentication off that path returns early, after its own
           // refusals, with userdata null (anonymous).
-          auto* pass = new Impl::WebSocketAuth{*principal, qp};
+          auto* pass = new WebSocketAuth{*principal, qp};
           // Tied to phone remote: switching it off closes the socket.
           pass->remote_browser = remote_on && remote_gate_applies(req);
           *userdata = pass;
@@ -6350,156 +6442,276 @@ void ControlServer::install_routes() {
           // Taken and freed immediately: the session owns a copy, so the
           // allocation's lifetime is this function rather than the socket's,
           // and no cleanup depends on onclose firing.
-          std::unique_ptr<Impl::WebSocketAuth> auth{
-              static_cast<Impl::WebSocketAuth*>(conn.userdata())};
+          std::unique_ptr<WebSocketAuth> auth{static_cast<WebSocketAuth*>(conn.userdata())};
           conn.userdata(nullptr);
-          const auto* principal = auth ? &auth->principal : nullptr;
-
-          // Read before ws_mutex is taken: this can touch the disk, and the
-          // broadcast loop wants that mutex sixty times a second.
-          std::string meter_mode;
-          if (principal) {
-              if (const auto profile = prefs_.find(principal->id)) {
-                  meter_mode = profile->value("meterMode", std::string{});
-              }
-          }
-
-          {
-              std::lock_guard lock{impl_->ws_mutex};
-              auto& session = impl_->ws_clients[&conn];
-              session.id           = impl_->next_client_id++;
-              session.remote_ip    = conn.get_remote_ip();
-              session.connected_at = std::chrono::steady_clock::now();
-              session.meter_mode   = std::move(meter_mode);
-              if (auth) {
-                  session.remote_browser = auth->remote_browser;
-              }
-              if (principal) {
-                  session.credential = std::move(auth->credential);
-                  session.user_id   = principal->id;
-                  session.user_name = principal->name;
-                  session.is_admin  = principal->is_admin();
-                  session.is_api    = principal->is_api();
-              }
-          // Mark this client for a playback_snapshot push on the next
-          // broadcast tick. The snapshot can't be sent inline here because
-          // build_playback_snapshot takes both engine and project locks
-          // (potentially seconds, e.g. mid project mirror) and Crow's
-          // connection is not safe to write from two threads at once —
-          // direct send_text here races the broadcast thread.
-              session.wants_snapshot = true;
-              Logger::info("WS client #{} connected from {} as {} ({} total)",
-                           session.id, session.remote_ip,
-                           session.user_name.empty() ? "anonymous" : session.user_name,
-                           impl_->ws_clients.size());
-          }
-          // Outside the lock, and after the session exists: an operator whose
-          // profile asks for dBTP needs the true-peak DSP running before their
-          // first meter frame, not after they next touch a setting.
-          refresh_user_meter_modes();
+          ws_opened(conn, std::move(auth));
       })
-      .onclose([this](crow::websocket::connection& conn, const std::string& reason, std::uint16_t /*code*/) {
-          {
-              std::lock_guard lock{impl_->ws_mutex};
-              std::uint64_t id = 0;
-              if (auto it = impl_->ws_clients.find(&conn); it != impl_->ws_clients.end()) {
-                  id = it->second.id;
-                  impl_->ws_clients.erase(it);
-              }
-              Logger::info("WS client #{} disconnected ({}); {} remaining",
-                           id, reason, impl_->ws_clients.size());
-          }
-          broadcast_client_views();
-          // The other half of the union: the last operator wanting loudness
-          // leaving is what lets the DSP stop again.
-          refresh_user_meter_modes();
-          // Likewise the last viewer of an analyser disarms its tap.
-          refresh_analyser_taps();
-      })
-      .onmessage([this](crow::websocket::connection& conn,
-                        const std::string& data,
-                        bool is_binary) {
-          if (is_binary) return;
-          {
-              std::lock_guard lock{impl_->ws_mutex};
-              if (!impl_->authorize_ws_locked(&conn, users_)) return;
-          }
-          std::string direct_reply;
-          try {
-              SessionOps session;
-              // Both take ws_mutex to touch the session, and neither touches
-              // the project or engine locks — so they cannot re-enter the
-              // ABBA ordering the broadcast loop's comment describes.
-              session.set_locale = [this, &conn](const std::string& code) {
-                  std::lock_guard lock{impl_->ws_mutex};
-                  auto it = impl_->ws_clients.find(&conn);
-                  if (it == impl_->ws_clients.end()) return code;
-                  if (!code.empty()) it->second.locale = code;
-                  return it->second.locale;
-              };
-              session.set_analyser = [this, &conn](const std::string& bus) {
-                  {
-                      std::lock_guard lock{impl_->ws_mutex};
-                      auto it = impl_->ws_clients.find(&conn);
-                      if (it == impl_->ws_clients.end()) return;
-                      it->second.analyser_bus = bus;
-                  }
-                  refresh_analyser_taps();
-              };
-              session.set_meter_hz = [this, &conn](std::size_t hz) -> std::size_t {
-                  // Clamped to what the server actually ticks at: the loop is
-                  // the only consumer of the consuming meter reads, so a
-                  // faster request cannot be honoured by anyone.
-                  const std::size_t ceiling =
-                      std::max<std::size_t>(1, cfg_.meter_broadcast_hz);
-                  std::lock_guard lock{impl_->ws_mutex};
-                  auto it = impl_->ws_clients.find(&conn);
-                  if (it == impl_->ws_clients.end()) return hz;
-                  it->second.meter_hz    = (hz == 0) ? 0 : std::min(hz, ceiling);
-                  it->second.meter_accum = 0;
-                  return it->second.meter_hz == 0 ? ceiling : it->second.meter_hz;
-              };
-              session.set_view = [this, &conn](const std::string& tab,
-                                               const std::string& page) -> std::uint64_t {
-                  std::uint64_t id = 0;
-                  {
-                      std::lock_guard lock{impl_->ws_mutex};
-                      auto it = impl_->ws_clients.find(&conn);
-                      if (it == impl_->ws_clients.end()) return 0;
-                      it->second.has_view          = true;
-                      it->second.view_playlist_tab = tab;
-                      it->second.view_cart_page    = page;
-                      id = it->second.id;
-                  }
-                  broadcast_client_views();
-                  return id;
-              };
-              direct_reply = handle_ws_message(conn, data, engine_, state_, impl_->server_addr,
-                                               [this](const json& p) { broadcast_doc_patch(p); },
-                                               session);
-          } catch (const std::exception& e) {
-              Logger::error("WS onmessage threw past handler: {}", e.what());
-          } catch (...) {
-              Logger::error("WS onmessage caught unknown exception.");
-          }
-          // Send any direct reply (pong, error) under ws_mutex so it is
-          // serialised with broadcast_loop's concurrent send_text calls.
-          // Calling send_text from the ASIO thread without the mutex while
-          // broadcast_loop is also writing to the same conn causes the
-          // "not safe for concurrent writes" crash described in the Impl comment.
-          if (!direct_reply.empty()) {
-              std::lock_guard lock{impl_->ws_mutex};
-              try { conn.send_text(direct_reply); } catch (...) {}
-          }
-          // After applying any state-mutating WS message, fan out the
-          // relevant change to every other client so multi-client mirroring
-          // stays consistent (the originating client gets the echo too —
-          // its local state already matches so the apply is a no-op).
-          // Note: set_next_item fan-out is handled centrally by the
-          // next_item_broadcaster installed on ProjectState (it fires for both
-          // client-requested and server-armed changes), so we don't broadcast
-          // it again here.
-      });
+      .onclose([this](crow::websocket::connection& conn, const std::string& reason,
+                      std::uint16_t /*code*/) { ws_closed(conn, reason); })
+      .onmessage([this](crow::websocket::connection& conn, const std::string& data,
+                        bool is_binary) { if (!is_binary) ws_message(conn, data); });
+}
+
+// ---------------------------------------------------------------------------
+// The life of a socket. Shared by /ws and by browsers on the internet, which
+// arrive over WebRTC (open_peer_socket). Who may open one is decided before.
+// ---------------------------------------------------------------------------
+void ControlServer::ws_opened(crow::websocket::connection& conn,
+                              std::unique_ptr<WebSocketAuth> auth) {
+    const auto* principal = auth ? &auth->principal : nullptr;
+
+    // Read before ws_mutex is taken: this can touch the disk, and the
+    // broadcast loop wants that mutex sixty times a second.
+    std::string meter_mode;
+    if (principal) {
+        if (const auto profile = prefs_.find(principal->id)) {
+            meter_mode = profile->value("meterMode", std::string{});
+        }
+    }
+
+    {
+        std::lock_guard lock{impl_->ws_mutex};
+        auto& session = impl_->ws_clients[&conn];
+        session.id           = impl_->next_client_id++;
+        session.remote_ip    = conn.get_remote_ip();
+        session.connected_at = std::chrono::steady_clock::now();
+        session.meter_mode   = std::move(meter_mode);
+        if (auth) {
+            session.remote_browser = auth->remote_browser;
+            session.peer           = auth->peer;
+        }
+        if (principal) {
+            session.credential = std::move(auth->credential);
+            session.user_id   = principal->id;
+            session.user_name = principal->name;
+            session.is_admin  = principal->is_admin();
+            session.is_api    = principal->is_api();
+        }
+    // Mark this client for a playback_snapshot push on the next
+    // broadcast tick. The snapshot can't be sent inline here because
+    // build_playback_snapshot takes both engine and project locks
+    // (potentially seconds, e.g. mid project mirror) and Crow's
+    // connection is not safe to write from two threads at once —
+    // direct send_text here races the broadcast thread.
+        session.wants_snapshot = true;
+        Logger::info("WS client #{} connected from {} as {} ({} total)",
+                     session.id, session.remote_ip,
+                     session.user_name.empty() ? "anonymous" : session.user_name,
+                     impl_->ws_clients.size());
+    }
+    // Outside the lock, and after the session exists: an operator whose
+    // profile asks for dBTP needs the true-peak DSP running before their
+    // first meter frame, not after they next touch a setting.
+    refresh_user_meter_modes();
+}
+
+void ControlServer::ws_closed(crow::websocket::connection& conn, const std::string& reason) {
+    {
+        std::lock_guard lock{impl_->ws_mutex};
+        std::uint64_t id = 0;
+        if (auto it = impl_->ws_clients.find(&conn); it != impl_->ws_clients.end()) {
+            id = it->second.id;
+            impl_->ws_clients.erase(it);
+        }
+        Logger::info("WS client #{} disconnected ({}); {} remaining",
+                     id, reason, impl_->ws_clients.size());
+    }
+    broadcast_client_views();
+    // The other half of the union: the last operator wanting loudness
+    // leaving is what lets the DSP stop again.
+    refresh_user_meter_modes();
+    // Likewise the last viewer of an analyser disarms its tap.
+    refresh_analyser_taps();
+}
+
+void ControlServer::ws_message(crow::websocket::connection& conn, const std::string& data) {
+    {
+        std::lock_guard lock{impl_->ws_mutex};
+        if (!impl_->authorize_ws_locked(&conn, users_)) return;
+    }
+    std::string direct_reply;
+    try {
+        SessionOps session;
+        // Both take ws_mutex to touch the session, and neither touches
+        // the project or engine locks — so they cannot re-enter the
+        // ABBA ordering the broadcast loop's comment describes.
+        session.set_locale = [this, &conn](const std::string& code) {
+            std::lock_guard lock{impl_->ws_mutex};
+            auto it = impl_->ws_clients.find(&conn);
+            if (it == impl_->ws_clients.end()) return code;
+            if (!code.empty()) it->second.locale = code;
+            return it->second.locale;
+        };
+        session.set_analyser = [this, &conn](const std::string& bus) {
+            {
+                std::lock_guard lock{impl_->ws_mutex};
+                auto it = impl_->ws_clients.find(&conn);
+                if (it == impl_->ws_clients.end()) return;
+                it->second.analyser_bus = bus;
+            }
+            refresh_analyser_taps();
+        };
+        session.set_meter_hz = [this, &conn](std::size_t hz) -> std::size_t {
+            // Clamped to what the server actually ticks at: the loop is
+            // the only consumer of the consuming meter reads, so a
+            // faster request cannot be honoured by anyone.
+            const std::size_t ceiling =
+                std::max<std::size_t>(1, cfg_.meter_broadcast_hz);
+            std::lock_guard lock{impl_->ws_mutex};
+            auto it = impl_->ws_clients.find(&conn);
+            if (it == impl_->ws_clients.end()) return hz;
+            it->second.meter_hz    = (hz == 0) ? 0 : std::min(hz, ceiling);
+            it->second.meter_accum = 0;
+            return it->second.meter_hz == 0 ? ceiling : it->second.meter_hz;
+        };
+        session.set_view = [this, &conn](const std::string& tab,
+                                         const std::string& page) -> std::uint64_t {
+            std::uint64_t id = 0;
+            {
+                std::lock_guard lock{impl_->ws_mutex};
+                auto it = impl_->ws_clients.find(&conn);
+                if (it == impl_->ws_clients.end()) return 0;
+                it->second.has_view          = true;
+                it->second.view_playlist_tab = tab;
+                it->second.view_cart_page    = page;
+                id = it->second.id;
+            }
+            broadcast_client_views();
+            return id;
+        };
+        direct_reply = handle_ws_message(conn, data, engine_, state_, impl_->server_addr,
+                                         [this](const json& p) { broadcast_doc_patch(p); },
+                                         session);
+    } catch (const std::exception& e) {
+        Logger::error("WS onmessage threw past handler: {}", e.what());
+    } catch (...) {
+        Logger::error("WS onmessage caught unknown exception.");
+    }
+    // Send any direct reply (pong, error) under ws_mutex so it is
+    // serialised with broadcast_loop's concurrent send_text calls.
+    // Calling send_text from the ASIO thread without the mutex while
+    // broadcast_loop is also writing to the same conn causes the
+    // "not safe for concurrent writes" crash described in the Impl comment.
+    if (!direct_reply.empty()) {
+        std::lock_guard lock{impl_->ws_mutex};
+        try { conn.send_text(direct_reply); } catch (...) {}
+    }
+    // After applying any state-mutating WS message, fan out the
+    // relevant change to every other client so multi-client mirroring
+    // stays consistent (the originating client gets the echo too —
+    // its local state already matches so the apply is a no-op).
+    // Note: set_next_item fan-out is handled centrally by the
+    // next_item_broadcaster installed on ProjectState (it fires for both
+    // client-requested and server-armed changes), so we don't broadcast
+    // it again here.
+}
+
+// ---------------------------------------------------------------------------
+// Browsers on the internet (WebRTC). See core/peer_policy.hpp.
+// ---------------------------------------------------------------------------
+ControlServer::PeerResponse ControlServer::handle_peer_request(const std::string& peer_id,
+                                                               const PeerRequest& in) {
+    const auto answer = [](crow::response r) {
+        return PeerResponse{r.code, r.get_header_value("Content-Type"), std::move(r.body)};
+    };
+    std::shared_lock gate{impl_->peer_gate};
+    // Crow's routes are ready once its port is bound.
+    if (!running_.load(std::memory_order_acquire) || !impl_->app.is_bound())
+        return answer(json_err(503, "the server is not running"));
+    if (!core::valid_peer_id(peer_id)) return answer(json_err(400, "bad peer id"));
+    if (in.body.size() > kMaxPeerMessageBytes) return answer(json_err(413, "request too large"));
+
+    // Built field by field: a peer gets no say in the headers, so it can't
+    // name a Host or an Origin, or claim to have been forwarded.
+    crow::request req;
+    static constexpr std::array kMethods = {
+        crow::HTTPMethod::Get, crow::HTTPMethod::Post, crow::HTTPMethod::Put,
+        crow::HTTPMethod::Patch, crow::HTTPMethod::Delete};
+    const auto method = std::find_if(kMethods.begin(), kMethods.end(), [&](crow::HTTPMethod m) {
+        return crow::method_name(m) == in.method;
+    });
+    if (method == kMethods.end()) return answer(json_err(405, "method not allowed"));
+    req.method            = *method;
+    req.raw_url           = in.url;
+    req.url               = in.url.substr(0, in.url.find('?'));
+    req.url_params        = crow::query_string{in.url};
+    req.body              = in.body;
+    req.remote_ip_address = core::peer_address(peer_id);
+    req.http_ver_major    = 1;
+    req.http_ver_minor    = 1;
+    req.keep_alive = req.close_connection = req.upgrade = false;
+    if (!in.token.empty()) req.add_header("Authorization", "Bearer " + in.token);
+    if (!in.body.empty())  req.add_header("Content-Type", "application/json");
+
+    // handle_full() skips the middleware, so the guard is called here, both
+    // halves. This is the only way in for a peer; keep it that way.
+    decltype(impl_->app)::context_t ctx;
+    req.middleware_context = &ctx;
+    auto& guard    = impl_->app.get_middleware<AuthGuard>();
+    auto& auth_ctx = ctx.get<AuthGuard>();
+    crow::response res;
+    guard.before_handle(req, res, auth_ctx);
+    if (!res.is_completed()) {
+        impl_->app.handle_full(req, res);
+        guard.after_handle(req, res, auth_ctx);
+    }
+    return answer(std::move(res));
+}
+
+ControlServer::PeerSocketResult ControlServer::open_peer_socket(const std::string& peer_id,
+                                                                const std::string& token,
+                                                                PeerSocket io) {
+    std::shared_lock gate{impl_->peer_gate};
+    if (!running_.load(std::memory_order_acquire)) return {503, 0};
+    if (!core::valid_peer_id(peer_id) || !io.send || !io.close) return {400, 0};
+    const std::string address = core::peer_address(peer_id);
+    const auto refuse = [&](int status, const char* why) {
+        Logger::warn("Socket refused from {}: {}", address, why);
+        return PeerSocketResult{status, 0};
+    };
+    if (!users_.auth_required())
+        return refuse(403, "remote access over the internet needs accounts, and they are off");
+    auto principal = users_.verify_token(token);
+    if (!principal) return refuse(401, "no valid credential");
+    if (principal->is_api()) return refuse(403, "API tokens can't be used over the internet");
+
+    auto conn = std::make_shared<PeerConnection>(address, std::move(io));
+    std::uint64_t id = 0;
+    {
+        std::lock_guard lock{impl_->peers_mutex};
+        id = impl_->next_peer_socket++;
+        impl_->peers.emplace(id, conn);
+    }
+    auto auth        = std::make_unique<WebSocketAuth>();
+    auth->principal  = std::move(*principal);
+    auth->credential = token;
+    auth->peer       = true;
+    ws_opened(*conn, std::move(auth));
+    return {200, id};
+}
+
+void ControlServer::peer_socket_message(std::uint64_t socket, const std::string& text) {
+    std::shared_lock gate{impl_->peer_gate};
+    std::shared_ptr<PeerConnection> conn;   // keeps it alive if it closes meanwhile
+    {
+        std::lock_guard lock{impl_->peers_mutex};
+        if (const auto it = impl_->peers.find(socket); it != impl_->peers.end()) conn = it->second;
+    }
+    if (!conn || text.size() > kMaxPeerMessageBytes) return;
+    ws_message(*conn, text);
+}
+
+void ControlServer::peer_socket_closed(std::uint64_t socket, const std::string& reason) {
+    std::shared_lock gate{impl_->peer_gate};
+    std::shared_ptr<PeerConnection> conn;
+    {
+        std::lock_guard lock{impl_->peers_mutex};
+        const auto it = impl_->peers.find(socket);
+        if (it == impl_->peers.end()) return;
+        conn = std::move(it->second);
+        impl_->peers.erase(it);
+    }
+    ws_closed(*conn, reason);
 }
 
 } // namespace liveplay::net
