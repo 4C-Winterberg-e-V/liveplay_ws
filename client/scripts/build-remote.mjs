@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lightenFonts } from './lighter-fonts.mjs';
 
 const client = fileURLToPath(new URL('..', import.meta.url));
 const matchmaker = process.env.LIVEPLAY_JOIN_MATCHMAKER ?? '';
@@ -48,6 +49,7 @@ for (const name of fs.readdirSync(path.join(out, '_nuxt')).filter(n => n.endsWit
   const file = path.join(out, '_nuxt', name);
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/@import\s*(url\()?["']https:\/\/fonts\.googleapis\.com[^"']*["']\)?;/g, ''));
 }
+await lightenFonts(out);
 const manifest = path.join(out, 'manifest.webmanifest');
 fs.writeFileSync(manifest, JSON.stringify({
   ...JSON.parse(fs.readFileSync(manifest, 'utf8')),
