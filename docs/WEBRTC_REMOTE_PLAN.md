@@ -1,184 +1,181 @@
-# Plan: LivePlay über WebRTC aus dem Internet bedienen
+# Plan: control LivePlay over the internet with WebRTC
 
-Status: Entwurf vom 23.12.2026, noch nichts umgesetzt. Grundlage ist
-`feature/phone-remote` (Stand bfb8ddb) und der Abschnitt „Web remote“ der
-[Roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md).
+Status: draft, 23 December 2026. Nothing is implemented yet. Based on
+`feature/phone-remote` (at bfb8ddb) and the "Web remote" section of the
+[roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md).
 
-## Ziel
+## Goal
 
-LivePlay lässt sich von unterwegs im Browser bedienen, über eine direkte,
-verschlüsselte WebRTC-Verbindung zum Show-Rechner. Das geht ohne Portfreigabe,
-ohne eigene Domain und ohne Tunnel-Dienst.
+Run LivePlay from anywhere in a browser, over a direct, encrypted WebRTC
+connection to the show computer. No port forwarding, no domain name and no
+tunnel service.
 
-1. Der Admin schaltet den Internetzugriff ein. Das geht nur mit eingeschalteten
-   Konten.
-2. LivePlay zeigt einen Join-Code, z. B. `XHF4-SD45-45DH`. Er lässt sich
-   jederzeit ersetzen.
-3. Man öffnet die Join-Seite, gibt den Code ein und meldet sich an.
-4. Es erscheint die gewohnte Handy-Oberfläche.
+1. An administrator turns internet access on. This needs accounts to be on.
+2. LivePlay shows a join code, for example `XHF4-SD45-45DH`. It can be replaced
+   at any time.
+3. The user opens the join page, enters the code and signs in.
+4. The usual phone interface appears.
 
-**Fertig ist es, wenn** ein Handy im Mobilfunknetz eine Show auf einem Rechner
-hinter einem normalen Router steuern kann und alle Tests grün sind.
+**Done when** a phone on a mobile network can run a show on a computer behind
+an ordinary router, and all tests pass.
 
-## Aufbau
+## Architecture
 
 ```
-Handy-Browser ──(versiegelte Aushandlung)── Vermittler ──── LivePlay-Server
-      └────────── WebRTC-Datenkanal, direkt und verschlüsselt ──────┘
+Phone browser ──(sealed setup messages)── Matchmaker ──── LivePlay server
+      └────────── WebRTC data channel, direct and encrypted ──────┘
 ```
 
-| Baustein | Technik |
+| Part | Technology |
 |---|---|
-| WebRTC im Server | libdatachannel, mindestens 0.24.9 |
-| WebRTC im Browser | eingebautes `RTCPeerConnection` |
-| Vermittler | Cloudflare Worker (TypeScript) und Durable Objects mit WebSocket Hibernation |
-| Krypto | libsodium, im Server schon vorhanden; im Browser als WASM (`libsodium-wrappers-sumo`) |
-| Adressermittlung | STUN von Cloudflare, einstellbar |
-| Relay für strenge Netze | TURN, vorbereitet, aber zunächst aus |
+| WebRTC in the server | libdatachannel, 0.24.9 or later |
+| WebRTC in the browser | the built-in `RTCPeerConnection` |
+| Matchmaker | Cloudflare Worker (TypeScript) and Durable Objects with WebSocket Hibernation |
+| Cryptography | libsodium, already in the server; as WASM in the browser (`libsodium-wrappers-sumo`) |
+| Address discovery | Cloudflare's STUN server, configurable |
+| Relay for strict networks | TURN, prepared but off at first |
 
-Unsere vcpkg-Baseline enthält libdatachannel 0.24.3. Danach wurden mehrere
-Speicherfehler behoben ([Releases](https://github.com/paullouisageneau/libdatachannel/releases)),
-deshalb heben wir die Version an.
+Our vcpkg baseline has libdatachannel 0.24.3. Several memory-safety bugs have
+been fixed since ([releases](https://github.com/paullouisageneau/libdatachannel/releases)),
+so we raise the version.
 
-## Entscheidungen
+## Decisions
 
-### Join-Code
+### Join code
 
-- 12 zufällige Zeichen ohne I, L, O und U, also 60 Bit.
-- Argon2id leitet daraus Raum-ID und Schlüssel **getrennt** ab. Der Vermittler
-  sieht nur die Raum-ID. Das weicht von der Roadmap ab: Dort ist der Code
-  selbst der Raumname, und der Vermittler könnte den Schlüssel nachrechnen.
-- Die Aushandlung samt DTLS-Fingerabdruck wird mit XChaCha20-Poly1305
-  versiegelt. So kann sich der Vermittler nicht unbemerkt dazwischenschalten.
-- Der Code steht hinter `#` in der Adresse und landet damit nicht in
-  Server-Logs.
+- 12 random characters without I, L, O and U, which gives 60 bits.
+- Argon2id derives the room ID and the key from it **separately**. The
+  matchmaker only sees the room ID. This differs from the roadmap, where the
+  code itself is the room name and the matchmaker could work out the key.
+- The setup messages, including the DTLS fingerprint, are sealed with
+  XChaCha20-Poly1305, so the matchmaker can't sit in the middle unnoticed.
+- The code goes after the `#` in the address, which keeps it out of server
+  logs.
 
-### Anbindung an die bestehende API
+### Connecting to the existing API
 
-- Anfragen gehen direkt an die vorhandenen Crow-Routen, ohne Umweg über
-  Loopback. Sie tragen die Herkunft `webrtc:<id>` und gelten damit nie als
-  „dieser Rechner“ (`request_is_local()`).
-- **Achtung:** `crow::App::handle_full()` führt globale Middleware nicht aus,
-  also auch nicht den `AuthGuard` (geprüft in Crow 1.3.2). Ein zentraler
-  Einstieg muss ihn immer aufrufen.
-- **Achtung:** `remote_gate_applies()` erkennt Handys am `Origin`-Header. Auf
-  dem Datenkanal gibt es ihn nicht automatisch. WebRTC-Zugriffe werden deshalb
-  an ihrer Herkunft erkannt und ohne eingeschaltete Konten immer abgelehnt.
-- Für den WebSocket-Teil setzt ein Adapter auf `crow::websocket::connection`
-  auf. Rundruf und Sitzungen lassen sich so weiterverwenden.
+- Requests go straight to the existing Crow routes, not through loopback. They
+  carry the origin `webrtc:<id>`, so they never count as "this machine"
+  (`request_is_local()`).
+- **Caution:** `crow::App::handle_full()` doesn't run global middleware, and so
+  skips `AuthGuard` (checked in Crow 1.3.2). A single entry point has to call it
+  every time.
+- **Caution:** `remote_gate_applies()` recognises phones by the `Origin` header,
+  which a data channel doesn't send by itself. WebRTC access is recognised by
+  its own origin instead, and is always refused while accounts are off.
+- For the WebSocket part, an adapter implements `crow::websocket::connection`,
+  so broadcasting and sessions can be reused.
 
-### Kanäle
+### Channels
 
-| Kanal | Inhalt | Zustellung |
+| Channel | Content | Delivery |
 |---|---|---|
-| `live` | Befehle, Zustände | zuverlässig, geordnet |
-| `rest` | API-Anfragen, in 16-KiB-Stücken | zuverlässig, geordnet |
-| `meters` | Pegel, Spektrum | darf verlieren, etwa 10 Hz |
+| `live` | commands, state | reliable, ordered |
+| `rest` | API requests, in 16 KiB chunks | reliable, ordered |
+| `meters` | levels, spectrum | may drop, about 10 Hz |
 
-**Schutz vor verspätetem GO:** Nach einem Funkloch könnte ein alter GO-Befehl
-Sekunden später auslösen. Auslösende Befehle verfallen deshalb nach etwa
-2 Sekunden. Stopp wird immer ausgeführt.
+**Protection against a late GO:** after a signal dropout, an old GO command
+could fire seconds later. Commands that trigger something therefore expire after
+about 2 seconds. Stop is always carried out.
 
-### Rechte aus dem Internet (Vorschlag)
+### Permissions over the internet (proposal)
 
-Bedienen ja. Dateien, Uploads, Konten, API-Tokens und Servereinstellungen
-bleiben in der ersten Version gesperrt, auch für Admins.
+Running the show is allowed. Files, uploads, accounts, API tokens and server
+settings stay blocked in the first version, for administrators too.
 
-## Phasen
+## Phases
 
-### Phase 0: Machbarkeit
+### Phase 0: Feasibility
 
-- [ ] libdatachannel auf Windows, macOS (Intel und ARM) und Linux bauen, samt
-      zusätzlicher Bibliotheken im Installer
-- [ ] Verbindungstest mit Chrome, Firefox und Safari
-- [ ] Zertifikatsprüfung unter Windows klären: libdatachannel scheint dort den
-      Zertifikatsspeicher des Systems nicht zu laden
+- [ ] Build libdatachannel on Windows, macOS (Intel and ARM) and Linux, with the
+      extra libraries in the installer
+- [ ] Test a connection with Chrome, Firefox and Safari
+- [ ] Settle certificate checking on Windows: libdatachannel doesn't seem to
+      load the system certificate store there
 
-Fertig, wenn alle vier Builds laufen und ein Browser Daten austauscht.
+Done when all four builds work and a browser exchanges data.
 
-### Phase 1: Server vorbereiten, noch ohne WebRTC
+### Phase 1: Prepare the server, without WebRTC
 
-- [ ] WebSocket-Logik aus den Crow-Callbacks herauslösen
-- [ ] Zentraler API-Einstieg, der den `AuthGuard` immer ausführt
-- [ ] Tests für alle Sperren der Herkunft `webrtc:<id>`
+- [ ] Move the WebSocket logic out of the Crow callbacks
+- [ ] Add a single API entry point that always runs `AuthGuard`
+- [ ] Test every restriction on the origin `webrtc:<id>`
 
-Fertig, wenn die bisherigen Tests unverändert grün sind und die neuen Tests die
-Sperren belegen.
+Done when the existing tests pass unchanged and the new tests prove the
+restrictions.
 
-### Phase 2: Code und Vermittler
+### Phase 2: Join code and matchmaker
 
-- [ ] Code erzeugen, verschlüsselt speichern, widerrufen und ersetzen
-- [ ] Vermittler mit einem Host pro Raum, Größen- und Ratenlimits, ohne
-      gespeicherte Inhalte; läuft vorerst nur lokal mit Wrangler
-- [ ] Gemeinsame Testvektoren für C++ und TypeScript
+- [ ] Create the code, store it encrypted, revoke and replace it
+- [ ] Matchmaker with one host per room, size and rate limits and no stored
+      content; runs only locally with Wrangler for now
+- [ ] Shared test vectors for C++ and TypeScript
 
-Fertig, wenn beide Seiten versiegelte Nachrichten austauschen und
-Manipulationen auffallen.
+Done when both sides exchange sealed messages and tampering is detected.
 
-### Phase 3: WebRTC im Server
+### Phase 3: WebRTC in the server
 
-- [ ] Verbindungsverwaltung, Kanäle, Obergrenze für Teilnehmer, begrenzte
-      Sendepuffer
-- [ ] Login-Drossel pro Verbindung, pro Konto und für alle WebRTC-Zugriffe
-      zusammen; Anmeldungen im lokalen Netz bleiben unberührt
-- [ ] Fernzugriff aus, Konten aus oder Code ersetzt: Alle WebRTC-Verbindungen
-      enden sofort
+- [ ] Connection management, channels, a limit on participants, bounded send
+      buffers
+- [ ] Sign-in throttling per connection, per account and across all WebRTC
+      access; sign-in on the local network isn't affected
+- [ ] Remote access off, accounts off or code replaced: all WebRTC connections
+      end immediately
 
-Fertig, wenn ein Testclient sich anmeldet und eine Show steuert.
+Done when a test client signs in and runs a show.
 
 ### Phase 4: Client
 
-- [ ] Transportschicht mit zwei Varianten: bisheriges HTTP/WebSocket und
-      WebRTC; fast alle Netzaufrufe liegen in `useLiveplayServer.ts`
-- [ ] Automatischer Neuaufbau bei Netzwechsel (WLAN zu Mobilfunk)
-- [ ] Einstellungen: Schalter, Code, QR-Code, „Code ersetzen“, verbundene
-      Geräte; dazu Übersetzungen und Screenshots
+- [ ] Transport layer with two variants: the existing HTTP/WebSocket and WebRTC;
+      almost all network calls are in `useLiveplayServer.ts`
+- [ ] Reconnect automatically when the network changes (Wi-Fi to mobile data)
+- [ ] Settings: switch, code, QR code, "Replace code", connected devices; plus
+      translations and screenshots
 
-Fertig, wenn die Handy-Oberfläche über beide Transportwege gleich
-funktioniert.
+Done when the phone interface works the same over both transports.
 
-### Phase 5: Join-Seite
+### Phase 5: Join page
 
-- [ ] Eigener Build unter `/liveplay/remote/` mit Code-Eingabe, Anmeldung und
-      verständlichen Fehlermeldungen
-- [ ] Oberfläche nur von der Seite selbst laden, nie vom verbundenen Server;
-      strenge Content-Security-Policy
-- [ ] Anmelde-Token nur pro Tab und kürzer gültig als die heutigen 30 Tage,
-      weil sich die Seite den Origin mit der Doku-Seite teilt
-- [ ] Hinweis, wenn die Versionen von Server und Seite nicht zusammenpassen
+- [ ] Separate build under `/liveplay/remote/` with code entry, sign-in and clear
+      error messages
+- [ ] Load the interface only from the page itself, never from the connected
+      server; strict Content Security Policy
+- [ ] Keep the sign-in token per tab and for less than today's 30 days, because
+      the page shares its origin with the documentation site
+- [ ] Show a notice when the server and page versions don't match
 
-Fertig, wenn der ganze Ablauf lokal vom Code bis zum GO funktioniert.
+Done when the whole flow works locally, from the code to GO.
 
-### Phase 6: Härtung und Praxistest
+### Phase 6: Hardening and field test
 
-- [ ] Tests mit Paketverlust, hoher Latenz, Verbindungsabbruch und fehlerhaften
-      Nachrichten; danach eine Sicherheitsprüfung
-- [ ] Praxistest mit iPhone und Android über Mobilfunk
-- [ ] Dokumentation und Datenschutzhinweis: Vermittler und STUN-Anbieter sehen
-      IP-Adressen
+- [ ] Tests with packet loss, high latency, dropped connections and malformed
+      messages, followed by a security review
+- [ ] Field test with an iPhone and an Android phone on mobile data
+- [ ] Documentation and privacy notice: the matchmaker and the STUN provider see
+      IP addresses
 
-## Risiken
+## Risks
 
-- **Nicht jedes Netz erlaubt direkte Verbindungen.** Ältere und teils von
-  Anbietern stammende Quellen nennen grob 10–30 %, die ein Relay brauchen. Für
-  Mobilfunk fehlt eine belastbare Zahl. Wir messen das in Phase 6.
-- **Chrome kann nach Zugriff aufs lokale Netz fragen.** Laut
-  [Jamf](https://support.jamf.com/en/articles/12894739-chrome-local-network-access-prompts-with-jamf-trust-ztna)
-  gilt das seit Chrome 146 auch für WebRTC. Test in Phase 0.
-- **Kosten.** Der Vermittler sollte in den
-  [Gratis-Tarif](https://freetier.wiki/services/cloudflare-durable-objects/)
-  passen (rund 100.000 Anfragen pro Tag).
-  [TURN](https://developers.cloudflare.com/realtime/turn/faq/) ist bis 1.000 GB
-  im Monat frei, danach 0,05 $/GB. Die Zahlen stammen aus Suchergebnissen und
-  müssen vor dem Einrichten geprüft werden.
+- **Not every network allows direct connections.** Older sources, some of them
+  vendors, say roughly 10–30% need a relay. There is no solid figure for mobile
+  networks. We measure this in phase 6.
+- **Chrome may ask for access to the local network.** According to
+  [Jamf](https://support.jamf.com/en/articles/12894739-chrome-local-network-access-prompts-with-jamf-trust-ztna),
+  this has covered WebRTC since Chrome 146. Tested in phase 0.
+- **Cost.** The matchmaker should fit the
+  [free plan](https://freetier.wiki/services/cloudflare-durable-objects/)
+  (about 100,000 requests a day).
+  [TURN](https://developers.cloudflare.com/realtime/turn/faq/) is free up to
+  1,000 GB a month, then $0.05/GB. These figures come from search results and
+  have to be checked before anything is set up.
 
-## Offene Entscheidungen
+## Open decisions
 
-| Frage | Empfehlung | Nötig bis |
+| Question | Recommendation | Needed by |
 |---|---|---|
-| Bleiben Admin-Funktionen aus dem Internet gesperrt? | ja | Phase 1 |
-| Wer sieht den Join-Code? Die Roadmap nennt alle Clients und die Konsole. | nur angemeldete Personen und die Konsole, nicht Logdateien | Phase 2 |
-| Wer stellt das Cloudflare-Konto, und wo liegt die Test-Join-Seite? | offen | Phase 6 |
-| Brauchen wir TURN, und wer betreibt es? | nach den Messungen entscheiden | nach Phase 6 |
+| Do administrator functions stay blocked over the internet? | yes | phase 1 |
+| Who sees the join code? The roadmap says every client and the console. | only signed-in people and the console, not log files | phase 2 |
+| Who provides the Cloudflare account, and where does the test join page live? | open | phase 6 |
+| Do we need TURN, and who runs it? | decide after measuring | after phase 6 |
 
-Die Phasen 0 bis 5 brauchen weder kostenpflichtige Dienste noch neue Konten.
+Phases 0 to 5 need no paid services and no new accounts.
