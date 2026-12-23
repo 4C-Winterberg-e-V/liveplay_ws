@@ -61,7 +61,10 @@ export interface RemoteSettings {
   port: number;
   bind: string;
   servesUi: boolean;
-  // Accounts are on.
+  // The Cloudflare Tunnel's host name while one runs (set by the desktop app),
+  // else empty.
+  tunnelHost?: string | null;
+  // Accounts are on. The tunnel is served only then.
   authRequired?: boolean;
 }
 
@@ -135,13 +138,18 @@ function createClient() {
 
   // ---- Phone remote -------------------------------------------------
   // There is no pairing: a phone signs in with an account, and gets nowhere
-  // on a server that has none.
+  // on a server that has none, on the venue network or through the tunnel.
   const remoteEnabled  = ref(false);
   // Bumped on every remote_changed broadcast, so the Settings pane re-reads.
   const remoteRevision = ref(0);
   // This page is on a phone and the server has no accounts, so it will not
   // let it in: the login screen says to set one up on the show computer.
   const remoteLocked   = ref(false);
+  // This page came through the Cloudflare Tunnel.
+  const viaTunnel      = ref(false);
+  // https://<tunnel host> while a tunnel runs, for a signed-in phone on the
+  // venue Wi-Fi that wants to carry on away from it.
+  const tunnelUrl      = ref<string | null>(null);
 
   function loadStoredToken(): string {
     try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
@@ -197,7 +205,7 @@ function createClient() {
     // onopen by clearing the first-connect guard.
     hasEverConnected = false;
     disconnect();
-    void checkAuth().then(() => { if (!needsLogin.value) connect(); });
+    void checkAuth().then(() => { if (!needsLogin.value && !remoteLocked.value) connect(); });
   }
 
   // ---- Reactive state -----------------------------------------------
@@ -540,7 +548,9 @@ function createClient() {
           if (payload.op === 'outputs_changed') void fetchBuses();
           if (payload.op === 'remote_changed') {
             remoteEnabled.value = !!payload.enabled;
-            remoteRevision.value++;   // hosts changed, too
+            remoteRevision.value++;   // hosts or the tunnel changed, too
+            // A tunnel opened or closed: a phone learns its address here.
+            if (IN_BROWSER) void checkRemote();
           }
           // D12/D17 — a legacy project (pre-mixer-buses) was just migrated on
           // load. The server sends this once, to every connected client, only
@@ -745,19 +755,23 @@ function createClient() {
     authChecked.value = true;
   }
 
-  // Phone remote as this browser sees it: on or off, and whether the server
-  // wants accounts before it lets this page in.
+  // Phone remote as this browser sees it: on or off, whether the server wants
+  // accounts before it lets this page in, through the tunnel or not, and
+  // (signed in) where the tunnel is.
   async function checkRemote(): Promise<void> {
     try {
-      const res = await fetch(httpBase.value + '/api/remote/status');
+      const res = await fetch(httpBase.value + '/api/remote/status', { headers: authHeader() });
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
       remoteEnabled.value = !!s.enabled;
       remoteLocked.value  = !!s.needsAccounts;
+      viaTunnel.value     = !!s.viaTunnel;
+      tunnelUrl.value     = typeof s.tunnelUrl === 'string' ? s.tunnelUrl : null;
     } catch {
       // An older server without phone remote, or unreachable.
       remoteEnabled.value = false;
       remoteLocked.value  = false;
+      tunnelUrl.value     = null;
     }
   }
 
@@ -1303,7 +1317,8 @@ function createClient() {
   async function fetchRemote(): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote');
   }
-  async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[] }>): Promise<RemoteSettings> {
+  async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[];
+                                              tunnelHost: string | null }>): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
   }
 
@@ -1984,6 +1999,8 @@ function createClient() {
     remoteEnabled,
     remoteRevision,
     remoteLocked,
+    viaTunnel,
+    tunnelUrl,
     checkRemote,
     fetchRemote,
     patchRemote,
