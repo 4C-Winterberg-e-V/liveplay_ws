@@ -185,6 +185,8 @@ add_executable(liveplay-server
     src/core/user_store.cpp
     src/core/remote_access.cpp
     src/core/peer_policy.cpp
+    src/core/join_code.cpp
+    src/core/internet_access.cpp
     src/core/secrets.cpp
     src/core/user_prefs.cpp
     src/core/server_config.cpp
@@ -357,6 +359,32 @@ if(LIVEPLAY_BUILD_TESTS)
     )
     target_link_libraries(liveplay-peer-policy-tests PRIVATE nlohmann_json::nlohmann_json)
     add_test(NAME peer_policy COMMAND liveplay-peer-policy-tests)
+
+    # The join code, held to the same vectors as client/app/utils/joinCode.ts,
+    # and where it is kept.
+    add_executable(liveplay-join-code-tests
+        tests/join_code_test.cpp
+        src/core/join_code.cpp
+    )
+    add_executable(liveplay-internet-access-tests
+        tests/internet_access_test.cpp
+        src/core/internet_access.cpp
+        src/core/join_code.cpp
+        src/core/secrets.cpp
+        src/logger.cpp
+    )
+    foreach(_t liveplay-join-code-tests liveplay-internet-access-tests)
+        target_include_directories(${_t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+        target_link_libraries(${_t} PRIVATE nlohmann_json::nlohmann_json Threads::Threads)
+        if(TARGET unofficial-sodium::sodium)
+            target_link_libraries(${_t} PRIVATE unofficial-sodium::sodium)
+        elseif(TARGET sodium)
+            target_link_libraries(${_t} PRIVATE sodium)
+        endif()
+    endforeach()
+    add_test(NAME join_code COMMAND liveplay-join-code-tests
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/data/join_vectors.json)
+    add_test(NAME internet_access COMMAND liveplay-internet-access-tests)
 
     # The same, asked of a whole running server: built from everything
     # liveplay-server is, except its main() and tray icon.

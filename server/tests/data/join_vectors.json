@@ -1,0 +1,78 @@
+{
+  "typed": [
+    {
+      "text": "XHF4-SD45-45DH",
+      "code": "XHF4SD4545DH"
+    },
+    {
+      "text": " xhf4 sd45 45dh ",
+      "code": "XHF4SD4545DH"
+    },
+    {
+      "text": "oOiI-lL00-1111",
+      "code": "001111001111"
+    },
+    {
+      "text": "XHF4-SD45-45D",
+      "code": null
+    },
+    {
+      "text": "XHF4-SD45-45DHX",
+      "code": null
+    },
+    {
+      "text": "XHF4-SD45-45DU",
+      "code": null
+    },
+    {
+      "text": "XHF4_SD45_45DH",
+      "code": null
+    },
+    {
+      "text": "XHF4-SD45-45Dß",
+      "code": null
+    },
+    {
+      "text": "",
+      "code": null
+    }
+  ],
+  "sealed": [
+    {
+      "code": "XHF4-SD45-45DH",
+      "room": "IBZe8KWmNnVWFbiY3sZ3Sw",
+      "kind": "offer",
+      "session": "c2Vzc2lvbi1vbmUtb25l",
+      "plain": "{\"type\":\"offer\",\"sdp\":\"v=0\\r\\n\"}",
+      "nonce": "0102030405060708090a0b0c0d0e0f101112131415161718",
+      "box": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYfp0SFSa1jDYn7wzBpchuv2yIFNjytSG0WBIvAhX6gx2wDl0c73wqOWaAKMXwCuMg"
+    },
+    {
+      "code": "XHF4-SD45-45DH",
+      "room": "IBZe8KWmNnVWFbiY3sZ3Sw",
+      "kind": "answer",
+      "session": "c2Vzc2lvbi1vbmUtb25l",
+      "plain": "{\"type\":\"answer\",\"sdp\":\"v=0\\r\\n\"}",
+      "nonce": "292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40",
+      "box": "KSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj9A-5puydxjEnI-HGrm9WtnzFi7NpB2wlBDd3UkvPyuV8z5uR3LalFS3nttcsTbnPIfrA"
+    },
+    {
+      "code": "0000-0000-0000",
+      "room": "1T16g5mRo3h-v5pVTcSX3w",
+      "kind": "offer",
+      "session": "AAAAAAAAAAAAAAAA",
+      "plain": "",
+      "nonce": "5152535455565758595a5b5c5d5e5f606162636465666768",
+      "box": "UVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoj4FSx8RcF6Nyg66RvEdZpw"
+    },
+    {
+      "code": "ZZZZ-ZZZZ-ZZZZ",
+      "room": "UAkwE5Sg49OX5n6ApaOWew",
+      "kind": "answer",
+      "session": "________________",
+      "plain": "Grüße aus Winterberg 🎭",
+      "nonce": "797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f90",
+      "box": "eXp7fH1-f4CBgoOEhYaHiImKi4yNjo-QlTJZUTB826AHyXerOICVBgbVIwszkZfrIqYhjnpbrBOtXg9GyiHCe5oWUA"
+    }
+  ]
+}
