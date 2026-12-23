@@ -124,7 +124,7 @@ function pageSetup() {
       c.answers.get(id)?.({ ...JSON.parse(text.slice(0, line)), body: text.slice(line + 1) });
       c.answers.delete(id);
     });
-    c.lossy.onmessage = () => { ++c.meters; };
+    c.lossy.onmessage = (e) => { ++c.meters; c.lossy.send(new Uint8Array(e.data).slice(0, 5)); };
     const open = Promise.all([c.live, c.rest, c.lossy].map(ch => new Promise(r => { ch.onopen = r; })));
     await pc.setLocalDescription();
     const end = Date.now() + 5000;

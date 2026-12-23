@@ -164,7 +164,11 @@ public:
         meters_ = pc_->createDataChannel("meters", loose);
         live_->onMessage([this](rtc::binary b) { on_live(b); }, [](std::string) {});
         rest_->onMessage([this](rtc::binary b) { on_rest(b); }, [](std::string) {});
-        meters_->onMessage([this](rtc::binary) { ++meters; }, [](std::string) {});
+        meters_->onMessage([this](rtc::binary b) {
+            ++meters;
+            b.resize(core::kPeerFrameHeader);   // "got it": the same id, nothing in it
+            if (confirms) meters_->send(b);
+        }, [](std::string) {});
         live_->onClosed([this] { closed = true; });
         if (!wait_for([&] { return gathered.load(); })) return "no offer";
         const std::string guest = core::random_name(), session = core::random_name();
@@ -234,6 +238,7 @@ public:
 
     std::string       token;
     std::atomic<int>  meters{0};
+    std::atomic<bool> confirms{true};
     std::atomic<bool> closed{false};
 
 private:
@@ -394,6 +399,17 @@ static void run(const std::filesystem::path& dir) {
         check("levels, ten a second at most, and most of them arrive",
               got > 0 && got <= 25 && got * 10 >= want * 7,
               std::to_string(got) + " of " + std::to_string(want));
+    }
+    {
+        b.confirms = false;
+        std::this_thread::sleep_for(500ms);
+        b.meters = 0;
+        std::this_thread::sleep_for(2500ms);
+        const int got = b.meters;
+        check("levels nobody confirms don't pile up", got >= 1 && got <= 4, std::to_string(got));
+        b.confirms = true;
+        b.meters   = 0;
+        check("and come back", wait_for([&] { return b.meters > 10; }));
     }
     check("and not among the commands", !b.heard(R"("type":"meters")"));
     b.say({{"type", "set_show_mode"}, {"enabled", true}});

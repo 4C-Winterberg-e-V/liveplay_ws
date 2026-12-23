@@ -41,9 +41,12 @@ constexpr auto kLastWords     = 250ms;        // for rtc_closed to get out
 // What may wait for a slow connection. `rest` is kept short, because what is
 // already in the send buffer goes out before the next message on `live`.
 constexpr std::size_t kRestBuffered   = 64 * 1024;
-constexpr std::size_t kSctpBuffer     = 128 * 1024;
+constexpr std::size_t kSctpBuffer     = 64 * 1024;
 constexpr std::size_t kLiveBuffered   = 4 * 1024 * 1024;
-constexpr std::size_t kMetersBuffered = 32 * 1024;
+// Levels on their way that the browser hasn't confirmed. When none of them gets
+// there, or no confirmation comes back, another is tried after a while.
+constexpr std::uint32_t kMetersOnTheWay = 6;
+constexpr std::int64_t  kMetersRetryMs  = 1000;
 constexpr std::size_t kAnswersWaiting = 4 * 1024 * 1024;
 // What may wait to be carried out, per thread of a connection.
 // After a dropout everything arrives at once, a fader being moved included.
@@ -289,17 +292,31 @@ struct Peer {
     // Only the newest levels are worth anything: what can't go now is dropped.
     void send_meters(const std::string& text) {
         const auto dc = channel("meters");
-        if (!dc || !dc->isOpen() || text.size() > core::kPeerFramePayload ||
-            dc->bufferedAmount() > kMetersBuffered)
+        if (!dc || !dc->isOpen() || text.size() > core::kPeerFramePayload || dc->bufferedAmount() > 0)
             return;
-        try { dc->send(to_binary(core::make_peer_frame(0, false, text))); }
+        std::uint32_t mid = 0;
+        {
+            std::lock_guard lock{mutex_};
+            const auto now = now_ms();
+            if (meters_sent_ - meters_seen_ >= kMetersOnTheWay && now - meters_at_ < kMetersRetryMs) return;
+            meters_at_ = now;
+            mid = ++meters_sent_;
+        }
+        try { dc->send(to_binary(core::make_peer_frame(mid, false, text))); }
         catch (const std::exception&) { /* closed meanwhile */ }
+    }
+    // The browser has got this one, and nothing older is on its way any more.
+    void meters_arrived(std::uint32_t mid) {
+        std::lock_guard lock{mutex_};
+        if (mid > meters_seen_ && mid <= meters_sent_) meters_seen_ = mid;
     }
 
 private:
     std::mutex mutex_;
     std::map<std::string, std::shared_ptr<rtc::DataChannel>, std::less<>> channels_;
     std::atomic<std::uint32_t> next_live_{0};
+    std::uint32_t meters_sent_ = 0, meters_seen_ = 0;
+    std::int64_t  meters_at_   = 0;
 };
 using PeerPtr = std::shared_ptr<Peer>;
 
@@ -625,10 +642,11 @@ struct WebRtcHost::Impl {
         dc->onMessage(
             [weak, reader, live = label == "live", meters = label == "meters"](rtc::binary b) {
                 const auto p = weak.lock();
-                if (!p || p->closing || meters) return;
+                if (!p || p->closing) return;
                 auto m = reader->push({reinterpret_cast<const char*>(b.data()), b.size()});
                 if (reader->broken()) return end(p);
                 if (!m) return;
+                if (meters) return p->meters_arrived(m->id);
                 const bool read = !live && m->data.starts_with(R"({"method":"GET")");
                 if (!(read ? p->reads : p->commands).push(std::move(*m), live)) end(p);
             },

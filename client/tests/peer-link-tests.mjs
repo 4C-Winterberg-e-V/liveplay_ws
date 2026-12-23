@@ -68,6 +68,7 @@ class FakePc {
       this.ch[label].onmessage?.({ data: f.buffer });
   }
   heard(label, id, text) {
+    if (label === 'meters') { (this.confirmed ??= []).push([id, text]); return; }
     if (label === 'live') {
       const m = JSON.parse(text);
       this.live.push(m);
@@ -197,9 +198,10 @@ for (const [code, problem] of [[4404, 'offline'], [4429, 'busy'], [1006, 'unreac
   eq([s.readyState, seen.open], [1, 1], 'open');
   const c = world.conns[0];
   c.tell('live', { type: 'cue_state', cue_id: 'c' });
-  c.tell('meters', { type: 'meters' });
+  c.tell('meters', { type: 'meters' }, 41);
   c.tell('live', { type: 'doc_patch', name: 'a cue called "rtc_clock"' });
   eq(seen.got.map(m => m.type), ['cue_state', 'meters', 'doc_patch'], 'brings live messages and levels, not the clock');
+  eq(c.confirmed, [[41, '']], 'and confirms the levels');
   s.send('{"type":"play","item_uuid":"u"}');
   check(Math.abs(c.live.at(-1).at - serverNow()) < 300 && c.live.at(-1).item_uuid === 'u', 'commands say when they were given');
   s.close();

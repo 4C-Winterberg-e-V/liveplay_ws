@@ -27,6 +27,11 @@
 // and is answered {"type":"rtc_opened"} or {"type":"rtc_refused","status":401}.
 // {"type":"rtc_closed","reason":"..."} is the last thing the server says.
 //
+// On `meters` the ids count up, and the browser sends a frame with the same id and
+// nothing in it for each message it got. The server keeps only a few on the way:
+// on a weak connection, seconds of old levels would otherwise queue up ahead of
+// everything else.
+//
 // No late GO: after a signal dropout, a command can arrive long after it was
 // given. The server says what time it is, {"type":"rtc_clock","now":123}, once
 // a second. The browser counts on from the last one it got and writes the

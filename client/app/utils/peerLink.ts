@@ -134,8 +134,8 @@ class Conn {
   // What went out on live lately, in case it has to be said again.
   sent: { at: number; type: string; text: string }[] = [];
   private next = 1;
-  // Server clock minus ours, as the last few announcements had it. The highest
-  // is the one that spent the least time on the way.
+  // Server clock minus ours, as the announcements of the last minute had it. The
+  // highest is the one that spent the least time on the way.
   private offsets: number[] = [];
 
   constructor(stun: string[]) {
@@ -148,22 +148,24 @@ class Conn {
       ch.onclose = () => this.end();
     }
     const live = frameReader((_, text) => {
-      this.heardAt = now();
       if (text.includes('"rtc_')) {
         const m = JSON.parse(text);
         if (m.type === 'rtc_clock') {
-          this.offsets = [...this.offsets.slice(-9), m.now - now()];
+          this.offsets = [...this.offsets.slice(-59), m.now - now()];
           return;
         }
         if (m.type === 'rtc_closed') { this.end(); return; }
       }
       this.onlive(text);
     });
-    this.live.onmessage = e => live(e.data);
-    const lossy = frameReader((_, text) => this.onlive(text));
-    this.lossy.onmessage = e => lossy(e.data);
+    this.live.onmessage = (e) => { this.heardAt = now(); live(e.data); };
+    const lossy = frameReader((id, text) => {
+      // Confirmed, or the server stops sending them (peer_protocol.hpp).
+      try { this.lossy.send(toFrames(id, '')[0]!); } catch { /* closing */ }
+      this.onlive(text);
+    });
+    this.lossy.onmessage = (e) => { this.heardAt = now(); lossy(e.data); };
     const rest = frameReader((id, text) => {
-      this.heardAt = now();
       const w = this.waiting.get(id);
       if (!w) return;
       this.waiting.delete(id);
@@ -178,7 +180,8 @@ class Conn {
       }
       this.onanswer();
     });
-    this.rest.onmessage = e => rest(e.data);
+    // Any part of a big answer is a sign of life.
+    this.rest.onmessage = (e) => { this.heardAt = now(); rest(e.data); };
   }
 
   get ready() { return !this.ended && this.offsets.length > 0; }
