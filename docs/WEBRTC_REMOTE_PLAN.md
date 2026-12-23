@@ -2,7 +2,9 @@
 
 Status: draft, 23 December 2026. Nothing is implemented yet. Based on
 `feature/phone-remote` (at bfb8ddb) and the "Web remote" section of the
-[roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md).
+[roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md), which
+is discussed in
+[issue #97](https://github.com/tdoukinitsas/liveplay/issues/97).
 
 ## Goal
 
@@ -177,5 +179,8 @@ Done when the whole flow works locally, from the code to GO.
 | Who sees the join code? The roadmap says every client and the console. | only signed-in people and the console, not log files | phase 2 |
 | Who provides the Cloudflare account, and where does the test join page live? | open | phase 6 |
 | Do we need TURN, and who runs it? | decide after measuring | after phase 6 |
+
+Who runs the matchmaker and a TURN relay, and whether the join page can live next
+to the documentation site, has also been asked in issue #97.
 
 Phases 0 to 5 need no paid services and no new accounts.
