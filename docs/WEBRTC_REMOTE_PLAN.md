@@ -1,6 +1,6 @@
 # Plan: control LivePlay over the internet with WebRTC
 
-Status: draft, 23 December 2026. Nothing is implemented yet. Based on
+Status: 23 December 2026, phase 0 is done. The server is unchanged. Based on
 `feature/phone-remote` (at bfb8ddb) and the "Web remote" section of the
 [roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md), which
 is discussed in
@@ -94,13 +94,27 @@ settings stay blocked in the first version, for administrators too.
 
 ### Phase 0: Feasibility
 
-- [ ] Build libdatachannel on Windows, macOS (Intel and ARM) and Linux, with the
-      extra libraries in the installer
-- [ ] Test a connection with Chrome, Firefox and Safari
-- [ ] Settle certificate checking on Windows: libdatachannel doesn't seem to
-      load the system certificate store there
+- [x] Build libdatachannel on Windows, macOS (Intel and ARM) and Linux
+- [x] Test a connection with Chromium, Firefox and Safari
+- [x] Settle certificate checking on Windows
 
-Done when all four builds work and a browser exchanges data.
+Result: feasible. All four builds work, and Chromium, Firefox and Safari exchange
+data with the C++ side over all three channels. The
+[probe](../server/tests/webrtc/README.md) and its CI workflow stay as a
+regression test. What it taught us:
+
+- libdatachannel turns `wss://` certificate checks off on Windows and only logs a
+  warning. Our [overlay port](../server/ports/README.md) checks against the
+  Windows certificate store.
+- On macOS and Linux the server has to name the system's CA bundle itself.
+- Windows needs four more DLLs, about 8 MB. The release build already packs every
+  DLL next to the server; to be confirmed when the server links them (phase 3).
+- A big answer on `rest` slows `live` down: replies took up to about half a second
+  during a 5 MB transfer on a CI machine. Phase 3 needs a smaller `rest` send
+  buffer.
+
+Not covered: real networks with routers in between, phones, and a page loaded
+from a public `https://` address. Those follow in phases 5 and 6.
 
 ### Phase 1: Prepare the server, without WebRTC
 
@@ -123,7 +137,7 @@ Done when both sides exchange sealed messages and tampering is detected.
 ### Phase 3: WebRTC in the server
 
 - [ ] Connection management, channels, a limit on participants, bounded send
-      buffers
+      buffers, small enough on `rest` to keep `live` quick
 - [ ] Sign-in throttling per connection, per account and across all WebRTC
       access; sign-in on the local network isn't affected
 - [ ] Remote access off, accounts off or code replaced: all WebRTC connections
@@ -168,13 +182,13 @@ Done when the whole flow works locally, from the code to GO.
   networks. We measure this in phase 6.
 - **Chrome may ask for access to the local network.** According to
   [Jamf](https://support.jamf.com/en/articles/12894739-chrome-local-network-access-prompts-with-jamf-trust-ztna),
-  this has covered WebRTC since Chrome 146. Tested in phase 0.
+  this has covered WebRTC since Chrome 146. It only shows on a page from a public
+  address, so we test it with the join page in phases 5 and 6.
 - **Cost.** The matchmaker should fit the
-  [free plan](https://freetier.wiki/services/cloudflare-durable-objects/)
-  (about 100,000 requests a day).
+  [free plan](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+  (100,000 requests a day).
   [TURN](https://developers.cloudflare.com/realtime/turn/faq/) is free up to
-  1,000 GB a month, then $0.05/GB. These figures come from search results and
-  have to be checked before anything is set up.
+  1,000 GB a month, then $0.05/GB. Cloudflare's STUN server is free.
 
 ## Open decisions
 
