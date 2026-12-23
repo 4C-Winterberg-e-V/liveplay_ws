@@ -1,6 +1,7 @@
 # Plan: control LivePlay over the internet with WebRTC
 
-Status: 23 December 2026, phase 0 is done. The server is unchanged. Based on
+Status: 23 December 2026, phases 0 and 1 are done. Nothing is
+reachable from the internet yet. Based on
 `feature/phone-remote` (at bfb8ddb) and the "Web remote" section of the
 [roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md), which
 is discussed in
@@ -88,7 +89,8 @@ about 2 seconds. Stop is always carried out.
 ### Permissions over the internet
 
 Running the show is allowed. Files, uploads, accounts, API tokens and server
-settings stay blocked in the first version, for administrators too.
+settings stay blocked in the first version, for administrators too. The exact
+list is in [`peer_policy.cpp`](../server/src/core/peer_policy.cpp).
 
 ## Phases
 
@@ -118,12 +120,29 @@ from a public `https://` address. Those follow in phases 5 and 6.
 
 ### Phase 1: Prepare the server, without WebRTC
 
-- [ ] Move the WebSocket logic out of the Crow callbacks
-- [ ] Add a single API entry point that always runs `AuthGuard`
-- [ ] Test every restriction on the origin `webrtc:<id>`
+- [x] Move the WebSocket logic out of the Crow callbacks
+- [x] Add a single API entry point that always runs `AuthGuard`
+- [x] Test every restriction on the origin `webrtc:<id>`
 
-Done when the existing tests pass unchanged and the new tests prove the
-restrictions.
+Result: `ControlServer` has one way in for requests (`handle_peer_request()`) and
+one for the live connection (`open_peer_socket()`). Nothing calls them before
+phase 3. The rules that came out of it:
+
+- What a browser on the internet may do is a list of what is **allowed**
+  ([`peer_policy.cpp`](../server/src/core/peer_policy.cpp)). A new route stays
+  closed to the internet until somebody adds it.
+- Changing a cue works, except its file, its events and a group's contents.
+  Saving works only to where the show already is, and without sending a whole
+  document. Which device a bus plays on can't be changed.
+- API tokens are refused altogether.
+- Failed sign-ins from the internet count together. A new connection gets a new
+  ID, so counting per connection would slow nobody down. The other side of it:
+  somebody with the join code can hold up new sign-ins from the internet for 30
+  seconds at a time by guessing. Whoever is signed in isn't affected.
+
+For phase 4: the client saves by sending the whole document and draws some
+waveforms by file path (`/api/waveform_path`). Over the internet it has to send
+an empty save and use `/api/waveform/<cue>`.
 
 ### Phase 2: Join code and matchmaker
 
