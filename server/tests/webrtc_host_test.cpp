@@ -404,7 +404,7 @@ static void run(const std::filesystem::path& dir) {
     }
     {
         b.confirms = false;
-        std::this_thread::sleep_for(500ms);
+        std::this_thread::sleep_for(1500ms);   // those it still sends at first
         b.meters = 0;
         std::this_thread::sleep_for(2500ms);
         const int got = b.meters;
@@ -467,6 +467,15 @@ static void run(const std::filesystem::path& dir) {
         y.raw("text", true);
         check("so does text", wait_for([&] { return y.closed.load(); }));
         check("nobody else's", !b.closed && b.call("GET", "/api/health").status == 200);
+    }
+
+    std::puts("-- commands don't wait for the levels");
+    {
+        const auto t0 = Clock::now();
+        for (int i = 0; i < 100; ++i) b.say({{"type", "set_locale"}, {"locale", "x" + std::to_string(i)}});
+        check("a hundred are done", wait_for([&] { return b.heard("\"x99\""); }));
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+        check("in less than a tick each", took < 1500, std::to_string(took) + " ms");
     }
 
     std::puts("-- nonsense from somebody signed in");

@@ -1727,7 +1727,7 @@ void ControlServer::broadcast_loop() {
 
         // Fan out meters + cue_state events to all subscribed clients,
         // plus snapshots for any client still flagged as pending.
-        std::lock_guard lock{impl_->ws_mutex};
+        std::unique_lock lock{impl_->ws_mutex};
         const std::size_t tick_hz = std::max<std::size_t>(1, cfg_.meter_broadcast_hz);
         for (auto& [c, session] : impl_->ws_clients) {
             try {
@@ -1775,7 +1775,9 @@ void ControlServer::broadcast_loop() {
 
         // Sleep to maintain the broadcast cadence (absolute deadline; see
         // next_tick comment above). After a long stall, re-anchor instead of
-        // burst-firing to catch up.
+        // burst-firing to catch up. Not with the lock held: every command from
+        // a socket needs it, and would wait for the next tick.
+        lock.unlock();
         std::this_thread::sleep_until(next_tick);
         next_tick += period;
         if (next_tick < clock::now()) next_tick = clock::now() + period;
