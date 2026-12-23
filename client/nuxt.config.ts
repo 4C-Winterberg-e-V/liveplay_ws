@@ -58,6 +58,12 @@ export default defineNuxtConfig({
   ],
 
   vite: {
+    // For the page on the internet (app/utils/overInternet.ts). Empty in the
+    // desktop app and in what a server serves on its own network.
+    define: {
+      __JOIN_MATCHMAKER__: JSON.stringify(process.env.LIVEPLAY_JOIN_MATCHMAKER ?? ''),
+      __JOIN_STUN__: JSON.stringify(process.env.LIVEPLAY_JOIN_STUN ?? 'stun:stun.cloudflare.com:3478')
+    },
     css: {
       preprocessorOptions: {
         scss: {
