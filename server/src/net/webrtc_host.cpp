@@ -46,7 +46,8 @@ constexpr std::size_t kLiveBuffered   = 4 * 1024 * 1024;
 constexpr std::size_t kMetersBuffered = 32 * 1024;
 constexpr std::size_t kAnswersWaiting = 4 * 1024 * 1024;
 // What may wait to be carried out, per thread of a connection.
-constexpr std::size_t kLaneMessages = 64;
+// After a dropout everything arrives at once, a fader being moved included.
+constexpr std::size_t kLaneMessages = 1024;
 constexpr std::size_t kLaneBytes    = 4 * 1024 * 1024;
 
 constexpr auto kPingEvery = 25s;

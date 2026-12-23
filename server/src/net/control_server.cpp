@@ -3102,6 +3102,7 @@ void ControlServer::install_routes() {
             {"enabled",      access.has_value()},
             {"authRequired", users_.auth_required()},
             {"code",         show ? json(access->code) : json(nullptr)},
+            {"joinPage",     cfg_.join_page_url.empty() ? json(nullptr) : json(cfg_.join_page_url)},
             {"state",        status.state},
             {"connections",  status.connections},
         };
@@ -5415,13 +5416,31 @@ void ControlServer::install_routes() {
     CROW_ROUTE(app, "/api/waveform/<string>").methods(crow::HTTPMethod::Get)
         ([this](const crow::request& req, std::string cue_id) {
             try {
-                const auto meta = state_.find_cue(audio::CueId{cue_id});
-                if (!meta) return json_err(404, "no such cue");
-
                 std::uint32_t buckets = 1000;
                 if (req.url_params.get("buckets")) {
                     try { buckets = static_cast<std::uint32_t>(std::stoi(req.url_params.get("buckets"))); }
                     catch (...) {}
+                }
+                auto meta = state_.find_cue(audio::CueId{cue_id});
+                // Also by the item's uuid. A browser on the internet can't ask
+                // by file path, and has a whole show to draw: the picture that
+                // is stored beside the show saves decoding every file again.
+                if (!meta) {
+                    const auto cue = state_.item_to_cue_id(cue_id);
+                    if (!cue) return json_err(404, "no such cue");
+                    const auto show = state_.project_file_path();
+                    if (!show.empty()) {
+                        std::ifstream f(show.parent_path() / "waveforms" /
+                                        liveplay::util::utf8_to_path(cue_id + ".json"));
+                        json stored = f ? json::parse(f, nullptr, false) : json{};
+                        if (stored.is_object() && stored.contains("channels") &&
+                            stored.value("bucket_count", 0u) == buckets) {
+                            stored["cue_id"] = cue_id;
+                            return json_ok(stored);
+                        }
+                    }
+                    meta = state_.find_cue(*cue);
+                    if (!meta) return json_err(404, "no such cue");
                 }
 
                 const auto wf = liveplay::meta::compute_waveform(meta->file_path, buckets);

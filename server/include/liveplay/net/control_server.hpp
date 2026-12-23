@@ -170,6 +170,8 @@ struct ControlServerConfig {
     std::string internet_access_file;
     std::string matchmaker_url;
     std::string stun_url;
+    // Where a browser enters the join code. Only shown to people, never used.
+    std::string join_page_url;
 };
 
 class ControlServer {

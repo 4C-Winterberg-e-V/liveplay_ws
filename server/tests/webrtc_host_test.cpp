@@ -24,6 +24,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -290,6 +291,7 @@ static void run(const std::filesystem::path& dir) {
     cfg.port                 = static_cast<std::uint16_t>(20000 + std::random_device{}() % 20000);
     cfg.internet_access_file = (dir / "internet-access.json").string();
     cfg.matchmaker_url       = mm.url();   // and no STUN: nothing leaves this machine
+    cfg.join_page_url        = "https://join.example/";
     ControlServer server{engine, state, outputs, users, prefs, config, cfg};
     server.start();
 
@@ -335,6 +337,7 @@ static void run(const std::filesystem::path& dir) {
     sign_desk_in("op", "password2");
     check("an operator sees the code", status()["code"] == code);
     sign_desk_in("boss", "password1");
+    check("the settings say where to enter it", status()["joinPage"] == "https://join.example/");
 
     std::puts("-- joining");
     {
@@ -373,6 +376,34 @@ static void run(const std::filesystem::path& dir) {
     check("a command works, and the change comes back",
           wait_for([&] { return b.heard("show_mode_changed") && state.show_mode(); }));
     check("files stay closed", b.call("GET", "/api/fs/list").status == 403);
+    {
+        // The stored picture of a cue, by the item's uuid. The media itself is
+        // silent, so these levels can only come from the file.
+        const fs::path show = dir / "show";
+        fs::create_directories(show / "waveforms");
+        fs::create_directories(show / "media");
+        {
+            constexpr std::uint32_t kBytes = 48000 * 2;   // a second, mono, 16 bit
+            std::string wav = "RIFF";
+            const auto put = [&](std::uint32_t v, int bytes) { for (; bytes--; v >>= 8) wav += static_cast<char>(v & 0xff); };
+            put(36 + kBytes, 4); wav += "WAVEfmt "; put(16, 4); put(1, 2); put(1, 2);
+            put(48000, 4); put(96000, 4); put(2, 2); put(16, 2); wav += "data"; put(kBytes, 4);
+            wav.append(kBytes, '\0');
+            std::ofstream(show / "media" / "a.wav", std::ios::binary) << wav;
+        }
+        std::ofstream(show / "waveforms" / "cue-1.json")
+            << json{{"bucket_count", 4}, {"channels", json::array({json{{"peak", {0.1, 0.2, 0.3, 0.4}}}})}};
+        std::ofstream(show / "show.liveplay") << json{{"name", "Show"}, {"folderPath", (show).string()},
+            {"items", json::array({json{{"uuid", "cue-1"}, {"index", {0}}, {"type", "audio"},
+                {"displayName", "One"}, {"mediaPath", "media/a.wav"}, {"duration", 1.0}}})}};
+        const auto loaded = desk.Post("/api/project/load",
+            json{{"path", (show / "show.liveplay").string()}}.dump(), "application/json");
+        check("a show is open", loaded && loaded->status == 200, loaded ? loaded->body : "");
+        const auto w = b.call("GET", "/api/waveform/cue-1?buckets=4");
+        check("a cue's waveform by its uuid", w.status == 200 && w.body.find("0.4") != std::string::npos,
+              std::to_string(w.status) + " " + w.body);
+        check("nobody's waveform", b.call("GET", "/api/waveform/cue-2?buckets=4").status == 404);
+    }
     check("the code can't be seen from out there", b.call("GET", "/api/internet/status").status == 403);
 
     std::puts("-- no late GO");

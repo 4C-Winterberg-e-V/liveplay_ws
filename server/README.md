@@ -59,6 +59,7 @@ All current server-config fields require a restart. The settings API distinguish
 | `--web-root` | None | None (no UI served) |
 | `--matchmaker` | None | None (no internet access) |
 | `--stun` | None | `stun:stun.cloudflare.com:3478` |
+| `--join-page` | None | None (the code is shown without a QR code) |
 | `--verbose`, `-v` | None | false |
 | `--lock-server-config` | `LIVEPLAY_LOCK_SERVER_CONFIG` | false |
 | `--silent` | None | false |
