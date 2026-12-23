@@ -141,14 +141,20 @@
 
       <!-- Stage 3: project picker. -->
       <div v-else-if="stage === 'project'" class="welcome-stage">
-        <p class="stage-subtitle connection-summary">
+        <p v-if="!overInternet || server.connected" class="stage-subtitle connection-summary">
           <span class="material-symbols-rounded connection-icon">{{ mode === 'remote' ? 'lan' : 'computer' }}</span>
           {{ mode === 'remote'
               ? t('welcome.connectedTo', { url: serverUrlDisplay })
               : t('welcome.connectedLocal') }}
           <button v-if="!inBrowser" class="link-button" @click="changeMode">{{ t('welcome.changeMode') }}</button>
         </p>
-        <div class="welcome-actions">
+        <!-- Over the internet nobody opens or makes a show: files stay on the
+             show's network. This page joins the one that is open. -->
+        <p v-if="overInternet" class="discovered-empty">
+          {{ server.linkProblem ? t(`internet.problem_${server.linkProblem}`)
+             : server.connected ? t('internet.noShow') : t('welcome.connecting') }}
+        </p>
+        <div v-if="!overInternet" class="welcome-actions">
           <button class="welcome-button primary" @click="handleNewProject">
             <span class="button-icon"><span class="material-symbols-rounded">add</span></span>
             <span>{{ t('welcome.newProject') }}</span>
@@ -183,7 +189,7 @@
             >close</span>
           </button>
         </div>
-        <p v-else class="discovered-empty recent-projects-empty">{{ t('menu.noRecentProjects') }}</p>
+        <p v-else-if="!overInternet" class="discovered-empty recent-projects-empty">{{ t('menu.noRecentProjects') }}</p>
       </div>
     </div>
 
@@ -228,6 +234,8 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
+const overInternet = OVER_INTERNET;
 import { version as buildVersion } from '~~/package.json';
 import ServerFilePickerModal from './ServerFilePickerModal.vue';
 import { IN_BROWSER } from '~/composables/useLiveplayServer';

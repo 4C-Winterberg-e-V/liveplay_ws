@@ -21,7 +21,8 @@
           </span>
         </p>
         <p class="clm-locked">{{ t('connectionLost.locked') }}</p>
-        <p v-if="server.lastError" class="clm-error">{{ server.lastError }}</p>
+        <p v-if="server.linkProblem" class="clm-error">{{ t(`internet.problem_${server.linkProblem}`) }}</p>
+        <p v-else-if="server.lastError" class="clm-error">{{ server.lastError }}</p>
 
         <div class="clm-actions">
           <button class="clm-btn primary" @click="onReconnect">

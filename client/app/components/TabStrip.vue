@@ -242,6 +242,7 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import type { CartPage, PlaylistTab } from '~/types/project';
 import { PRESET_COLORS } from '~/types/project';
 import type { TabKind } from '~/composables/useShowTabs';
@@ -266,7 +267,7 @@ const tabs = computed<(PlaylistTab | CartPage)[]>(() =>
 const activeId = computed(() => (props.kind === 'playlist' ? activePlaylistTabId.value : activeCartPageId.value));
 const multi = computed(() => tabs.value.length > 1);
 // A pop-out can switch tabs but not edit them: only the main window saves.
-const locked = computed(() => uiMode.value === 'playback' || isSecondaryWindow);
+const locked = computed(() => uiMode.value === 'playback' || isSecondaryWindow || OVER_INTERNET);
 
 const fallbackName = (i: number) =>
   t(props.kind === 'playlist' ? 'tabs.defaultPlaylist' : 'tabs.defaultPage', { n: i + 1 });

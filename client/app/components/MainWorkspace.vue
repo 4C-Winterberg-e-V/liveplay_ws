@@ -178,6 +178,7 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import { isTabTarget, itemsOnTab, tabIdOfTarget, tabsOf } from '~/utils/tabs';
 import { shouldIgnoreHotkey } from '~/utils/hotkeyGuard';
 import LocationChoiceModal from './LocationChoiceModal.vue';
@@ -877,7 +878,7 @@ const handleKeydown = (e: KeyboardEvent) => {
 
   // Show Mode locks the show: nothing here may delete, duplicate or paste.
   // Selecting and copying change nothing, so they still work.
-  const locked = uiMode.value === 'playback';
+  const locked = uiMode.value === 'playback' || OVER_INTERNET;
 
   // Delete / Backspace removes the current selection. A multi-selection opens
   // the confirm dialog; a single item is removed outright.

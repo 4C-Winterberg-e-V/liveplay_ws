@@ -224,7 +224,7 @@
             :title="t('actions.edit')"
           />
           <ActionButton
-            v-if="!showMode"
+            v-if="!showMode && !overInternet"
             icon="delete"
             highlight-color="var(--color-danger)"
             context="Playlist"
@@ -249,6 +249,7 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import { v4 as uuidv4 } from 'uuid';
 import type { AudioItem, GroupItem, BaseItem } from '~/types/project';
 import ActionButton from './ActionButton.vue';
@@ -257,6 +258,9 @@ import { calculatePerceivedLoudness } from '~/utils/audio';
 import { runTime, formatRunTime } from '~/utils/groupTiming';
 import { drawRowWaveform } from '~/utils/rowWaveform';
 import { keepingGotoTargets } from '~/utils/tabs';
+
+// Files, tabs and what belongs to the computer are changed on the show's own network.
+const overInternet = OVER_INTERNET;
 
 const props = defineProps<{
   item: AudioItem | GroupItem;

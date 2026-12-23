@@ -23,6 +23,7 @@
 //
 // Wired once per renderer from plugins/liveplay-server.client.ts.
 // =====================================================================
+import { OVER_INTERNET } from '~/utils/overInternet';
 
 // Renderer-scoped: the plugin calls this once, but guard anyway so a component
 // calling it for the recovery actions can't install a second keyboard trap.
@@ -103,6 +104,9 @@ export const useConnectionGuard = () => {
   // useState/useProject would throw there — runWithContext restores it.
   const nuxtApp = useNuxtApp();
   server.onReconnected(() => {
+    // Over the internet there is nothing to put back: the show's file is not in
+    // reach. useLiveplayServer reads again what the server has instead.
+    if (OVER_INTERNET) return;
     void nuxtApp.runWithContext(async () => {
       const { currentProject } = useProject();
       if (!currentProject.value || sessionLost.value || recovering.value) return;

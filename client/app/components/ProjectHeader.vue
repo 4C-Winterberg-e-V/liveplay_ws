@@ -60,6 +60,7 @@
            only saved via File > Save and an "Unsaved Changes" pill appears by
            the title. -->
       <button
+        v-if="!overInternet"
         type="button"
         class="autosave-toggle"
         role="switch"
@@ -116,10 +117,13 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import Btn from './Btn.vue';
 import WorkspaceBar from './WorkspaceBar.vue';
 import type { AudioItem } from '~/types/project';
 
+// Whether the show saves itself is part of the show, set on its own network.
+const overInternet = OVER_INTERNET;
 const { currentProject, findItemByUuid, findItemByIndex, autoSaveEnabled, hasUnsavedChanges, setAutoSave } = useProject();
 const { t } = useLocalization();
 const { activeCues } = useAudioEngine();

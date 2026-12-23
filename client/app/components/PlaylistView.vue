@@ -8,12 +8,12 @@
       <div class="playlist-header-right">
         <!-- Import / add-group are edit actions — hidden in Show Mode. Titles
              carry the names once a narrow pane has dropped the labels. -->
-        <div v-if="!showMode" class="playlist-actions">
+        <div v-if="!showMode && !overInternet" class="playlist-actions">
           <Btn icon="audio_file" :text="t('playlist.importAudio')" :title="t('playlist.importAudio')" :disabled="!currentProject" @click="handleImport" />
           <Btn v-if="!inBrowser" icon="youtube_activity" :text="t('youtube.importFromYouTube')" :title="t('youtube.importFromYouTube')" bg-style="youtube" :disabled="!currentProject" @click="showYouTubeModal = true" />
           <Btn icon="folder" :text="t('playlist.addGroup')" :title="t('playlist.addGroup')" :disabled="!currentProject" @click="handleAddGroup" />
         </div>
-        <PaneControls v-if="!isDetachedWindow" pane="playlist" :divided="!showMode" />
+        <PaneControls v-if="!isDetachedWindow" pane="playlist" :divided="!showMode && !overInternet" />
       </div>
     </div>
     <TabStrip v-if="playlistTabs.length > 1" kind="playlist" />
@@ -27,7 +27,7 @@
       <span class="missing-media-text">
         {{ locateResult || t('missingMedia.banner', { count: missingCount }) }}
       </span>
-      <Btn v-if="!showMode" icon="folder_open" :text="t('missingMedia.locate')"
+      <Btn v-if="!showMode && !overInternet" icon="folder_open" :text="t('missingMedia.locate')"
            :title="t('missingMedia.locateHint')" :disabled="locating"
            @click="locatePickerOpen = true" />
     </div>
@@ -43,7 +43,7 @@
     >
       <div v-if="itemsOnActiveTab.length === 0" class="empty-state">
         <p>{{ t('playlist.noItems') }}</p>
-        <p class="hint">{{ t('playlist.importHint') }}</p>
+        <p v-if="!overInternet" class="hint">{{ t('playlist.importHint') }}</p>
       </div>
       
       <div v-else class="item-list" :style="{ '--playlist-item-scale': playlistZoom }">
@@ -82,6 +82,7 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import { v4 as uuidv4 } from 'uuid';
 import { ref } from 'vue';
 import YouTubeImportModal from './YouTubeImportModal.vue';
@@ -95,6 +96,9 @@ import { DEFAULT_AUDIO_ITEM, DEFAULT_GROUP_ITEM, transitionDefaultsForImport, an
 import { applyAutoProcessing, buildWaveformFromChannels, parseWaveformFileData } from '~/utils/audio';
 import { useOutputTarget } from '~/composables/useOutputTarget';
 import { IN_BROWSER } from '~/composables/useLiveplayServer';
+
+// Files, tabs and what belongs to the computer are changed on the show's own network.
+const overInternet = OVER_INTERNET;
 
 const props = defineProps<{ isDetachedWindow?: boolean }>();
 const { playlistTabs, itemsOnActiveTab, activePlaylistTabId, selectTab, followLabel } = useShowTabs();

@@ -195,10 +195,13 @@
 
     <!-- Outside the window branches: files can be dropped on a detached cart. -->
     <ImportNotice />
+    <PeerNotice v-if="overInternet" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
+const overInternet = OVER_INTERNET;
 import 'material-symbols';
 import { accentForTheme } from '~/utils/accentPalette';
 import CartPlayer from './components/CartPlayer.vue';

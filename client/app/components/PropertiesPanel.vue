@@ -396,6 +396,7 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import type { AudioItem, Bus, GroupItem } from '~/types/project';
 import { PRESET_COLORS, retimeForNewDuration } from '~/types/project';
 import AudioImportModal from './AudioImportModal.vue';
@@ -404,6 +405,9 @@ import FieldHelp from './FieldHelp.vue';
 import { calculatePerceivedLoudness } from '~/utils/audio';
 import { useOutputTarget } from '~/composables/useOutputTarget';
 import { changedPaths, isFieldMixed, propagateFields } from '~/utils/multiEdit';
+
+// Files, tabs and what belongs to the computer are changed on the show's own network.
+const overInternet = OVER_INTERNET;
 
 const {
   selectedItem,
@@ -618,7 +622,8 @@ const allTabs = computed<Tab[]>(() => [
 ]);
 
 const availableTabs = computed(() => {
-  return allTabs.value.filter(tab => !tab.audioOnly || selectedItem.value?.type === 'audio');
+  return allTabs.value.filter(tab => (!tab.audioOnly || selectedItem.value?.type === 'audio') &&
+    !(overInternet && (tab.id === 'media' || tab.id === 'events')));
 });
 
 // Computed properties for behavior fields
