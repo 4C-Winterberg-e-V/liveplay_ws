@@ -1,6 +1,6 @@
 # Plan: control LivePlay over the internet with WebRTC
 
-Status: 23 December 2026, phases 0 to 2 are done. Nothing is
+Status: 23 December 2026, phases 0 to 3 are done. Nothing is
 reachable from the internet yet. Based on
 `feature/phone-remote` (at bfb8ddb) and the "Web remote" section of the
 [roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md), which
@@ -57,8 +57,9 @@ so we raise the version.
 - A code doesn't expire. It stays valid until someone replaces it or turns
   remote access off, so nobody loses access in the middle of a show. The code
   alone is never enough: signing in with an account is always required.
-- Signed-in people see the code, and the server prints it to its console. It is
-  never written to log files or given to API tokens.
+- Signed-in people see the code. It is never written to log files or given to API
+  tokens. The server doesn't print it to its console either: system services and
+  the desktop app often keep that output in a file.
 
 ### Connecting to the existing API
 
@@ -173,14 +174,39 @@ matchmaker's README.
 
 ### Phase 3: WebRTC in the server
 
-- [ ] Connection management, channels, a limit on participants, bounded send
+- [x] Connection management, channels, a limit on participants, bounded send
       buffers, small enough on `rest` to keep `live` quick
-- [ ] Sign-in throttling per connection, per account and across all WebRTC
-      access; sign-in on the local network isn't affected
-- [ ] Remote access off, accounts off or code replaced: all WebRTC connections
+- [x] Sign-in throttling across all WebRTC access; sign-in on the local network
+      isn't affected
+- [x] Remote access off, accounts off or code replaced: all WebRTC connections
       end immediately
 
-Done when a test client signs in and runs a show.
+Result: a real browser joins with the code through the local matchmaker, signs in
+and runs a show. It is still out of reach for users: there is no public
+matchmaker, no join page and no switch in the interface.
+
+- `server/src/net/webrtc_host.cpp` connects to the matchmaker and holds the
+  connections. An administrator turns it on with `PATCH /api/internet`, if the
+  server was started with `--matchmaker`.
+- What goes over the channels is described in
+  [`peer_protocol.hpp`](../server/include/liveplay/core/peer_protocol.hpp).
+  Phase 4 has to speak it.
+- **No late GO** doesn't need synchronised clocks. The server says its time once a
+  second and the browser counts on from there. Commands older than 2 seconds are
+  refused, and so are commands that don't say when they were given. New commands
+  expire too, unless somebody lists them as harmless.
+- Up to 16 browsers signed in and 8 signing in. Whoever hasn't signed in after two
+  minutes has to join again.
+- Counting failed sign-ins per connection or account as well would add nothing: the
+  count across all WebRTC access is the strictest of the three.
+- Commands from one browser run in the order they came, separately from reading,
+  so a slow read doesn't delay a Stop. While 20 MB went out, a round trip on
+  `live` took at most about 0.1 seconds on one machine.
+- A build folder from before this phase needs no cleaning up, but it was close: its
+  cache holds an empty list of overlay ports, which would have built libdatachannel
+  without certificate checks on Windows. `CMakeLists.txt` adds ours in any case.
+
+Not covered: real networks, and the STUN server, which the tests leave out.
 
 ### Phase 4: Client
 
