@@ -170,7 +170,7 @@ async function onExit() {
   gap: 8px;
   margin-top: 18px;
 }
-.clm-other { flex-basis: 100%; }
+.clm-btn.clm-other { flex-basis: 100%; }
 .clm-btn {
   display: inline-flex;
   align-items: center;

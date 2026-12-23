@@ -272,7 +272,7 @@ function openServerSettings() {
   margin: 0;
 }
 .lgn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-.lgn-other { flex-basis: 100%; }
+.lgn-btn.lgn-other { flex-basis: 100%; }
 .lgn-steps + .lgn-actions { margin-top: 16px; }
 .lgn-btn {
   display: inline-flex;
