@@ -537,7 +537,19 @@
     "problem_offline": "Der Computer mit diesem Code ist nicht online, oder der Code wurde ersetzt.",
     "problem_busy": "Gerade verbinden sich zu viele Geräte. LivePlay versucht es weiter.",
     "problem_unreachable": "Keine Verbindung zum Internet.",
-    "problem_no_path": "Dieses Netzwerk lässt die Verbindung nicht durch. Versuche ein anderes, zum Beispiel mobile Daten."
+    "problem_no_path": "Dieses Netzwerk lässt die Verbindung nicht durch. Versuche ein anderes, zum Beispiel mobile Daten.",
+    "joinTitle": "Einer Show beitreten",
+    "joinIntro": "Gib den Code vom Showrechner ein. Er steht dort unter Einstellungen → Handy-Fernbedienung.",
+    "joinCode": "Beitrittscode",
+    "joinButton": "Verbinden",
+    "joinInvalid": "Das ist kein Beitrittscode. Ein Code hat 12 Zeichen, zum Beispiel XHF4-SD45-45DH.",
+    "joining": "Verbindet mit {code}…",
+    "joinRetrying": "LivePlay versucht es weiter.",
+    "otherCode": "Anderen Code eingeben",
+    "framed": "Zu deiner Sicherheit läuft LivePlay nur in einem eigenen Tab.",
+    "openTab": "In neuem Tab öffnen",
+    "unsupported": "Dieser Browser kann sich nicht über das Internet verbinden: WebRTC fehlt oder ist ausgeschaltet. Auf dem iPhone schaltet der Blockierungsmodus es aus.",
+    "version": "Diese Seite ist LivePlay {page}, auf dem Showrechner läuft {server}. Manches funktioniert eventuell erst, wenn beide dieselbe Version haben."
   },
   "connectionLost": {
     "title": "Verbindung verloren",

@@ -33,6 +33,10 @@
             <span class="material-symbols-rounded">restart_alt</span>
             <span>{{ t('connectionLost.restart') }}</span>
           </button>
+          <button v-if="overInternet" class="clm-btn clm-other" type="button" @click="forgetJoinCode">
+            <span class="material-symbols-rounded">pin</span>
+            <span>{{ t('internet.otherCode') }}</span>
+          </button>
           <button v-if="!inBrowser" class="clm-btn" @click="onExit">
             <span class="material-symbols-rounded">logout</span>
             <span>{{ t('connectionLost.exit') }}</span>
@@ -50,10 +54,12 @@
 
 <script setup lang="ts">
 import { IN_BROWSER } from '~/composables/useLiveplayServer';
+import { forgetJoinCode, OVER_INTERNET } from '~/utils/overInternet';
 
 const { t } = useLocalization();
 // A browser tab cannot quit the app; "restart" is a page reload there.
 const inBrowser = IN_BROWSER;
+const overInternet = OVER_INTERNET;
 const server = useLiveplayServer();
 const visible = computed(() => !!server.connectionLost);
 const attempts = computed(() => Number(server.failedReconnectAttempts) || 0);
@@ -159,11 +165,12 @@ async function onExit() {
   border-radius: 6px;
   border: 1px solid rgba(218, 30, 40, 0.3);
 }
-.clm-actions {
+.clm-actions { flex-wrap: wrap;
   display: flex;
   gap: 8px;
   margin-top: 18px;
 }
+.clm-other { flex-basis: 100%; }
 .clm-btn {
   display: inline-flex;
   align-items: center;

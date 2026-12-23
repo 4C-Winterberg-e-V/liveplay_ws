@@ -1,10 +1,11 @@
 <template>
-  <!-- A page on the internet only: what was just pressed didn't happen, and why. -->
+  <!-- A page on the internet only: what was just pressed didn't happen, and why;
+       or that the page and the server don't belong together. -->
   <Teleport to="body">
     <div v-if="kind" class="peer-notice" role="alert" :data-theme="theme">
-      <span class="material-symbols-rounded" aria-hidden="true">{{ kind === 'late' ? 'timer_off' : 'lock' }}</span>
-      <p>{{ t(`internet.${kind}`) }}</p>
-      <button type="button" :aria-label="t('actions.close')" @click="kind = null">
+      <span class="material-symbols-rounded" aria-hidden="true">{{ ICONS[kind] }}</span>
+      <p>{{ t(`internet.${kind}`, { page: PAGE_VERSION, server: server.serverVersion }) }}</p>
+      <button type="button" :aria-label="t('actions.close')" @click="close">
         <span class="material-symbols-rounded" aria-hidden="true">close</span>
       </button>
     </div>
@@ -12,17 +13,33 @@
 </template>
 
 <script setup lang="ts">
+import { version as PAGE_VERSION } from '~~/package.json';
+import { OVER_INTERNET, sameRelease } from '~/utils/overInternet';
+
 const { t } = useLocalization();
 const theme = useState<string>('theme', () => 'dark');
 const server = useLiveplayServer();
 
+const ICONS = { late: 'timer_off', refused: 'lock', version: 'update' };
 const SHOWN_MS = 6000;
-const kind = ref<'late' | 'refused' | null>(null);
+const passing = ref<'late' | 'refused' | null>(null);
+// Stays until it is closed, and then for as long as the tab is open.
+const SEEN = 'liveplay.versionSeen';
+const seen = ref('');
+try { seen.value = window.sessionStorage.getItem(SEEN) ?? ''; } catch { /* storage is off */ }
+const otherVersion = computed(() => OVER_INTERNET && !!server.serverVersion &&
+  server.serverVersion !== seen.value && !sameRelease(PAGE_VERSION, server.serverVersion));
+const kind = computed(() => passing.value ?? (otherVersion.value ? 'version' : null));
+function close() {
+  if (passing.value) { passing.value = null; return; }
+  seen.value = server.serverVersion;
+  try { window.sessionStorage.setItem(SEEN, seen.value); } catch { /* storage is off */ }
+}
 let timer: ReturnType<typeof setTimeout> | undefined;
 function show(what: 'late' | 'refused') {
-  kind.value = what;
+  passing.value = what;
   clearTimeout(timer);
-  timer = setTimeout(() => { kind.value = null; }, SHOWN_MS);
+  timer = setTimeout(() => { passing.value = null; }, SHOWN_MS);
 }
 watch(() => server.lateCommands, () => show('late'));
 watch(() => server.refusedChanges, () => show('refused'));

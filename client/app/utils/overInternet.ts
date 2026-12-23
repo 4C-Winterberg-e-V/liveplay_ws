@@ -23,12 +23,35 @@ export function formatJoinCode(code: string): string {
 // sent anywhere (#…). Kept for this tab, for a reload.
 export function takeJoinCode(): string | null {
   const fromHash = normalizeJoinCode(safeDecode(window.location.hash.slice(1)));
-  if (fromHash) {
-    try { window.sessionStorage.setItem(KEY, fromHash); } catch { /* storage is off */ }
-    return fromHash;
-  }
+  if (fromHash) { rememberJoinCode(fromHash); return fromHash; }
   try { return normalizeJoinCode(window.sessionStorage.getItem(KEY) ?? ''); } catch { return null; }
 }
+function rememberJoinCode(code: string) {
+  try { window.sessionStorage.setItem(KEY, code); } catch { /* storage is off */ }
+}
+// To another show computer, as if the page were opened anew with that code.
+export function joinWith(code: string) {
+  history.replaceState(null, '', `#${code}`);
+  window.location.reload();
+}
+// Back to where the code is entered. The sign-in goes too.
+export function forgetJoinCode() {
+  try { window.sessionStorage.clear(); } catch { /* storage is off */ }
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  window.location.reload();
+}
+
+// In a frame, the page around it could lay something over GO or the password.
+// A page can only forbid that with an HTTP header, which a plain file host
+// doesn't send; so nothing starts there.
+export const IN_FRAME = OVER_INTERNET && typeof window !== 'undefined' && window.top !== window.self;
+
+// 2.6.1 and 2.6.3 work together.
+export function sameRelease(a: string, b: string): boolean {
+  const release = (v: string) => v.split('.').slice(0, 2).join('.');
+  return release(a) === release(b);
+}
+
 // Takes it out of the address, so that it isn't in the history or a screenshot.
 // Once the app is up: Nuxt writes the address it started with back before that.
 export function hideJoinCode() {

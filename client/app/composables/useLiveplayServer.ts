@@ -125,6 +125,10 @@ function createClient() {
 
   // Why there is no connection right now, when that is known.
   const linkProblem    = ref<PeerProblem | null>(null);
+  // A server has answered to the code, whatever it said.
+  const linkReached    = ref(false);
+  // What runs there, once signed in.
+  const serverVersion  = ref('');
   // Counted, so that the same thing happening twice is noticed twice:
   // a command arrived too late to be carried out …
   const lateCommands   = ref(0);
@@ -488,6 +492,8 @@ function createClient() {
       // machine — the URL might look remote (LAN IP) but route to loopback,
       // and /api/whoami is the only authoritative answer.
       void refreshIsLocalServer();
+      if (link) void rest<any>('/api/state/summary')
+        .then((s) => { serverVersion.value = String(s?.server?.version ?? ''); }).catch(() => {});
       if (analyserBusId) wsSend({ type: 'set_analyser', busId: analyserBusId });
       if (!hasEverConnected) {
         hasEverConnected = true;
@@ -776,6 +782,7 @@ function createClient() {
       const res = await httpFetch('/api/auth/status');
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
+      linkReached.value = true;
       authRequired.value = !!s.authRequired;
       needsSetup.value   = !!s.setupRequired;
       // Kept so the Accounts pane can tell the two OPEN postures apart. They
@@ -2082,6 +2089,8 @@ function createClient() {
     connectionLost,
     failedReconnectAttempts,
     linkProblem,
+    linkReached,
+    serverVersion,
     lateCommands,
     refusedChanges,
     refuseChange,

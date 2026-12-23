@@ -1794,7 +1794,19 @@
     "problem_offline": "The computer with this code isn't online, or the code has been replaced.",
     "problem_busy": "Too many devices are connecting right now. LivePlay keeps trying.",
     "problem_unreachable": "No connection to the internet.",
-    "problem_no_path": "This network doesn't let the connection through. Try another one, such as mobile data."
+    "problem_no_path": "This network doesn't let the connection through. Try another one, such as mobile data.",
+    "joinTitle": "Join a Show",
+    "joinIntro": "Enter the code from the show computer. It is there under Settings → Phone Remote.",
+    "joinCode": "Join code",
+    "joinButton": "Connect",
+    "joinInvalid": "This isn't a join code. A code has 12 characters, such as XHF4-SD45-45DH.",
+    "joining": "Connecting to {code}…",
+    "joinRetrying": "LivePlay keeps trying.",
+    "otherCode": "Enter Another Code",
+    "framed": "For your safety, LivePlay only runs in a tab of its own.",
+    "openTab": "Open in a New Tab",
+    "unsupported": "This browser can't connect over the internet: WebRTC is missing or switched off. On an iPhone, Lockdown Mode switches it off.",
+    "version": "This page is LivePlay {page}, and the show computer runs {server}. Some things may not work until both are the same version."
   },
   "remoteLock": {
     "title": "Set Up an Account First",

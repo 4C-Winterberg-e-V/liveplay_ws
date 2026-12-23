@@ -4,6 +4,7 @@
          own socket, so every one of them can be the window that finds the
          server wants a login. Renders nothing until that happens. -->
     <LoginScreen />
+    <JoinScreen v-if="OVER_INTERNET" />
 
     <!-- Each window can open Settings, including the detached mixer's outputs editor. -->
     <SettingsPage />
