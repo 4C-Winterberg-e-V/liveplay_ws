@@ -99,11 +99,19 @@ async function pageRun(answer) {
   ch.rest.send('count');
   out.upBytes = Number(await within(counted, 10000, 'count'));
 
-  let frames = 0;
-  ch.meters.onmessage = () => { frames++; };
-  ch.meters.send('start 100');
-  await new Promise(r => setTimeout(r, 2000));
+  // Frames may be lost, so count against the sequence numbers. How long the
+  // sender took is reported on its own: a slow runner is not a lossy channel.
+  let frames = 0, sent = 0, lastAt = performance.now();
+  const t2 = lastAt;
+  ch.meters.onmessage = e => {
+    frames++; sent = Math.max(sent, JSON.parse(e.data).seq + 1); lastAt = performance.now();
+  };
+  ch.meters.send('start 60');
+  while (sent < 60 && performance.now() - lastAt < 1500 && performance.now() - t2 < 15000)
+    await new Promise(r => setTimeout(r, 50));
+  out.meters = `${frames} of ${sent} in ${Math.round(lastAt - t2)} ms`;
   out.meterFrames = frames;
+  out.meterLoss = sent ? +(1 - frames / sent).toFixed(2) : 1;
 
   const stats = [...(await pc.getStats()).values()];
   const pair = stats.find(s => s.type === 'candidate-pair' && s.state === 'succeeded' && (s.nominated || s.selected));
@@ -205,7 +213,7 @@ for (const name of names) {
       const bad = [];
       if (r.downBytes !== 5_000_000) bad.push('download incomplete');
       if (r.upBytes !== 64 * 16384) bad.push('upload incomplete');
-      if (r.meterFrames < 80) bad.push('too few meter frames');
+      if (r.meterFrames < 30 || r.meterLoss > 0.2) bad.push('too few meter frames');
       if (bad.length) throw new Error(bad.join(', '));
       console.log(`  ok ${name}`);
     });

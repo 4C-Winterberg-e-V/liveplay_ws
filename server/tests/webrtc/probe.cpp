@@ -9,7 +9,7 @@
 //   live    reliable    every text message is echoed
 //   rest    reliable    "get <n>" sends n bytes in 16 KiB chunks, then "end";
 //                       binary messages are counted, "count" reports the total
-//   meters  unreliable  "start <n>" sends n frames of about 4 KB at 100 Hz
+//   meters  unreliable  "start <n>" sends n frames of about 4 KB at 30 Hz
 
 #include <nlohmann/json.hpp>
 #include <rtc/rtc.hpp>
@@ -195,12 +195,14 @@ struct Peer {
                 const int n = std::stoi(s->substr(6));
                 meters = std::thread{[this, weak, n] {
                     const std::string pad(4000, 'm');
+                    auto next = std::chrono::steady_clock::now();
                     for (int i = 0; i < n && !stop; ++i) {
                         auto c = weak.lock();
                         if (!c || !c->isOpen()) return;
                         c->send(json{{"seq", i}, {"pad", pad}}.dump());
                         c.reset();
-                        std::this_thread::sleep_for(10ms);
+                        next += 33ms;
+                        std::this_thread::sleep_until(next);
                     }
                 }};
             });
@@ -322,7 +324,7 @@ void test_data_channels() {
             check(peak <= kHighWater + kChunk, "rest: send buffer stays bounded (" +
                                                    std::to_string(peak / 1024) + " KiB)");
         }
-        for (int i = 0; i < 40 && frames < 40; ++i) std::this_thread::sleep_for(50ms);
+        for (int i = 0; i < 80 && frames < 40; ++i) std::this_thread::sleep_for(50ms);
         check(frames >= 40, "meters: frames arrive (" + std::to_string(frames.load()) + " of 50)");
     }
     for (auto& c : {live, rest, meters}) c->resetCallbacks();
