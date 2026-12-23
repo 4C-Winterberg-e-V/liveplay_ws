@@ -10,6 +10,7 @@
     "dev:nuxt": "nuxt dev",
     "dev:electron": "wait-on http://localhost:3000 && electron .",
     "build": "cross-env NODE_ENV=production nuxt generate",
+    "build:remote": "cross-env NODE_ENV=production node scripts/build-remote.mjs",
     "build:electron": "cross-env NODE_ENV=production nuxt generate && electron-builder",
     "electron:build": "electron-builder",
     "generate": "cross-env NODE_ENV=production nuxt generate",
