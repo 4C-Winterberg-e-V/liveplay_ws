@@ -6,16 +6,16 @@ Scope: the repository's 2.6.0 implementation. Source is authoritative; these fin
 
 | Surface | Discovered | Documented |
 |---|---:|---:|
-| Application HTTP method/path combinations | 145 | 145 |
+| Application HTTP method/path combinations | 147 | 147 |
 | Crow implicit static-file GET route | 1 | 1 |
-| Total HTTP method/path combinations | **146** | **146** |
+| Total HTTP method/path combinations | **148** | **148** |
 | WebSocket client command types | **22** | **22** |
 | WebSocket server frame types | **8** | **8** |
-| Operations within server `doc_patch` frames | **35** | **35** |
+| Operations within server `doc_patch` frames | **36** | **36** |
 
-Application routes comprise 137 registrations across 109 distinct paths. Including Crow's static route gives 138 registrations and 110 paths. Compatible GET/POST aliases are grouped into one catalog entry. There are 30 distinct directional WebSocket frame types; the 35 patch operations are subtypes of one of the eight server frames.
+Application routes comprise 139 registrations across 111 distinct paths. Including Crow's static route gives 140 registrations and 112 paths. Compatible GET/POST aliases are grouped into one catalog entry. There are 30 distinct directional WebSocket frame types; the 36 patch operations are subtypes of one of the eight server frames.
 
-Crow's automatic HEAD/OPTIONS handling, the `/ws` upgrade and the catch-all that serves the phone-remote UI (`--web-root`, only while phone remote is on) are documented separately from the 146 count. No discovered route is intentionally omitted. No duplicate application method/path registration was found.
+Crow's automatic HEAD/OPTIONS handling, the `/ws` upgrade and the catch-all that serves the phone-remote UI (`--web-root`, only while phone remote is on) are documented separately from the 148 count. No discovered route is intentionally omitted. No duplicate application method/path registration was found.
 
 ## HTTP categories
 

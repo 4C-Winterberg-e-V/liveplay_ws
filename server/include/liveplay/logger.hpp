@@ -51,8 +51,8 @@ public:
 
     // Mirror every log line (plain text, ANSI-stripped) to a persistent file so
     // operators have session history even when stdout isn't captured (e.g. the
-    // server launched by the Electron client). If the file already exceeds
-    // `max_bytes`, it is rotated to "<path>.1" first (single generation). Pass
+    // server launched by the Electron client). Whenever the file exceeds
+    // `max_bytes`, it is rotated to "<path>.1" (single generation). Pass
     // an empty path to disable file logging. Best-effort: a file-open failure is
     // logged once and never blocks console logging.
     static void set_log_file(const std::string& path,

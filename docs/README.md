@@ -9,6 +9,7 @@ For installation and show operation, start with the [LivePlay README](../README.
 | [Client](../client/README.md) | Electron/renderer responsibilities and UI state |
 | [Bus architecture](BUS_ARCHITECTURE.md) | Audio graph, output binding, DSP and metering |
 | [Ownership and persistence](OWNERSHIP_MODEL.md) | Project, server, user, machine and session state |
+| [Running a show over the internet](REMOTE_OVER_INTERNET.md) | Setup, limits, privacy and security (not in a release yet) |
 | [Event plugins](EVENT_PLUGINS.md) | The event system and how to write an in-tree plugin |
 | [Build scripts](../scripts/README.md) | Build, version and localization helpers |
 | [Audio end-to-end checks](../server/tests/e2e/README.md) | Test setup and suite selection |

@@ -61,9 +61,38 @@ RingBuffer& ring_buffer() {
 
 // Optional persistent log file. Guarded by Logger::mutex() (same lock that
 // serialises console writes and the ring buffer).
-std::ofstream& log_file() {
-    static std::ofstream f;
+struct LogFile {
+    std::ofstream out;
+    std::string   path;
+    std::size_t   size = 0, max = 0;
+};
+LogFile& log_file() {
+    static LogFile f;
     return f;
+}
+
+// Single-generation size rotation: what is there moves to "<path>.1".
+void open_log_file(LogFile& lf) {
+    namespace fs = std::filesystem;
+    if (lf.out.is_open()) lf.out.close();
+    std::error_code ec;
+    const fs::path p{lf.path};
+    auto size = fs::file_size(p, ec);
+    if (ec) size = 0;
+    if (size >= lf.max) {
+        fs::path rotated = p;
+        rotated += ".1";
+        fs::remove(rotated, ec);
+        fs::rename(p, rotated, ec);
+        // Somebody has it open (Windows): go on writing, and try again later.
+        size = 0;
+    }
+    lf.size = static_cast<std::size_t>(size);
+    lf.out.open(lf.path, std::ios::binary | std::ios::app);
+    if (!lf.out) {
+        // Never throw from logging setup; console logging still works.
+        std::cerr << "[logger] failed to open log file: " << lf.path << '\n';
+    }
 }
 
 LoggerState& state() {
@@ -139,6 +168,28 @@ std::string timestamp_now() {
     return std::string{buf};
 }
 
+// One line, and not an endless one: much of what is logged was sent by somebody.
+// A line break would let them write lines of their own.
+std::string one_line(std::string in) {
+    constexpr std::size_t kMax = 4096;
+    if (in.size() > kMax) {
+        std::size_t end = kMax;
+        while (end > 0 && (static_cast<unsigned char>(in[end]) & 0xC0) == 0x80) --end;   // whole characters
+        const auto left_out = in.size() - end;
+        in.resize(end);
+        in += "... (" + std::to_string(left_out) + " more bytes)";
+    }
+    std::string out;
+    out.reserve(in.size());
+    for (const char c : in) {
+        if (c == '\n')      out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if ((static_cast<unsigned char>(c) < 0x20 && c != '\t') || c == 0x7f) out += '?';
+        else                out += c;
+    }
+    return out;
+}
+
 struct LevelStyle {
     std::string_view tag;     // four-char fixed-width label
     std::string_view color;   // ANSI color sequence
@@ -193,39 +244,27 @@ void Logger::set_min_level(LogLevel level) {
 void Logger::set_log_file(const std::string& path, std::size_t max_bytes) {
     std::lock_guard lock{mutex()};
     auto& lf = log_file();
-    if (lf.is_open()) lf.close();
+    if (lf.out.is_open()) lf.out.close();
     if (path.empty()) return;
 
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path p{path};
     if (p.has_parent_path()) fs::create_directories(p.parent_path(), ec);
-
-    // Single-generation size rotation: if the current file is already large,
-    // move it aside before reopening so the active log doesn't grow unbounded.
-    const auto sz = fs::file_size(p, ec);
-    if (!ec && sz >= max_bytes) {
-        fs::path rotated = p;
-        rotated += ".1";
-        fs::remove(rotated, ec);
-        fs::rename(p, rotated, ec);
-    }
-
-    lf.open(path, std::ios::binary | std::ios::app);
-    if (!lf) {
-        // Never throw from logging setup; console logging still works.
-        std::cerr << "[logger] failed to open log file: " << path << '\n';
-    }
+    lf.path = path;
+    lf.max  = max_bytes;
+    open_log_file(lf);
 }
 
 bool Logger::color_enabled() {
     return state().color_enabled.load();
 }
 
-void Logger::log(LogLevel level, std::string_view msg) {
+void Logger::log(LogLevel level, std::string_view text) {
     if (!state().initialised.load()) init();
     if (static_cast<int>(level) < static_cast<int>(state().min_level.load())) return;
 
+    const std::string msg = one_line(strip_ansi(text));
     const auto style    = style_for(level);
     const auto ts       = timestamp_now();
     const bool colored  = state().color_enabled.load();
@@ -234,13 +273,15 @@ void Logger::log(LogLevel level, std::string_view msg) {
                               : std::cout;
 
     const std::string plain_line =
-        '[' + ts + "] [" + std::string{style.tag} + "] " + strip_ansi(msg);
+        '[' + ts + "] [" + std::string{style.tag} + "] " + msg;
 
     std::lock_guard lock{mutex()};
     ring_buffer().push(plain_line);
-    if (auto& lf = log_file(); lf.is_open()) {
-        lf << plain_line << '\n';
-        lf.flush();
+    if (auto& lf = log_file(); lf.out.is_open()) {
+        lf.out << plain_line << '\n';
+        lf.out.flush();
+        lf.size += plain_line.size() + 1;
+        if (lf.size >= lf.max) open_log_file(lf);
     }
     if (colored) {
         stream << style.color << ansi::dim << '[' << ts << ']' << ansi::reset << ' '

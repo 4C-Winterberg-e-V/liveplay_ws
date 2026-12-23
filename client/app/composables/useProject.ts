@@ -16,6 +16,8 @@
 // components (PlaylistView, CartSlot, PropertiesPanel, etc.) can keep
 // mutating `currentProject.value` and have those changes propagate.
 // =====================================================================
+import { OVER_INTERNET } from '~/utils/overInternet';
+import { peerItemPatch } from '~/utils/peerItemPatch';
 import { v4 as uuidv4 } from 'uuid';
 import { markRaw, nextTick, toRaw, triggerRef } from 'vue';
 import { insertIndexForTab, keepingGotoTargets, tabsOf } from '~/utils/tabs';
@@ -1188,7 +1190,10 @@ export const useProject = () => {
       // server's — pushing it back would silently revert whatever the main
       // window has done since. It saves the server's own state instead, which
       // already includes anything this window created (see isSecondaryWindow).
-      const docSnapshot = isSecondaryWindow ? undefined : buildDocumentSnapshot();
+      // Over the internet the server doesn't take one either, so whatever is
+      // still waiting to be sent goes first.
+      if (OVER_INTERNET) await _syncItemsDiffFn();
+      const docSnapshot = isSecondaryWindow || OVER_INTERNET ? undefined : buildDocumentSnapshot();
       const path = projectFilePathRef.value ||
                    `${currentProject.value.folderPath}/${currentProject.value.name}.liveplay`;
       const res = await server.saveProjectTo(path, docSnapshot);
@@ -2344,7 +2349,14 @@ export const useProject = () => {
         const beforeCompare = withoutChildren(before.item);
         const nowCompare    = withoutChildren(item);
         if (stableJson(withoutPosition(beforeCompare)) === stableJson(withoutPosition(nowCompare))) continue;
-        try { await srv.updateProjectItem(uuid, nowCompare); } catch {}
+        let changes = nowCompare;
+        if (OVER_INTERNET) {
+          const { patch, refused } = peerItemPatch(beforeCompare, nowCompare);
+          if (refused) srv.refuseChange();
+          if (!patch) continue;
+          changes = patch;
+        }
+        try { await srv.updateProjectItem(uuid, changes); } catch {}
       }
 
       // 5. Reorder: for each parent level, if the item order changed call

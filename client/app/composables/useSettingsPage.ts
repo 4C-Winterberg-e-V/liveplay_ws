@@ -11,6 +11,7 @@
 //
 // Introducing Nuxt routing instead would mean restructuring how every detached
 // window boots, which is far more than a settings page should cost.
+import { OVER_INTERNET } from '~/utils/overInternet';
 
 export interface SettingsSection {
   id: string;
@@ -59,7 +60,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'about',    icon: 'info',           labelKey: 'settings.sectionAbout'    },
 ];
 
-export const DEFAULT_SETTINGS_SECTION = 'playback';
+// On a page on the internet: the person's own settings. The rest is the show's or
+// the computer's, and the server takes changes to those from its network only.
+const INTERNET_SECTIONS = ['appearance', 'keyboard', 'about'];
+const AVAILABLE = SETTINGS_SECTIONS.filter(s => !OVER_INTERNET || INTERNET_SECTIONS.includes(s.id));
+
+export const DEFAULT_SETTINGS_SECTION = OVER_INTERNET ? 'appearance' : 'playback';
 
 // Panes that were folded into another, by their old id. A link, a menu item or
 // a caller that still names one lands where its settings went, not on the
@@ -71,7 +77,7 @@ const SECTION_ALIASES: Record<string, string> = {
 /** The registered section an id means: itself, where it moved to, or null. */
 function resolveSection(id: string): string | null {
   const real = SECTION_ALIASES[id] ?? id;
-  return SETTINGS_SECTIONS.some(s => s.id === real) ? real : null;
+  return AVAILABLE.some(s => s.id === real) ? real : null;
 }
 
 const HASH_PREFIX = '#/settings/';
@@ -134,5 +140,5 @@ export const useSettingsPage = () => {
     }
   };
 
-  return { section, isOpen, open, show, close, sections: SETTINGS_SECTIONS };
+  return { section, isOpen, open, show, close, sections: AVAILABLE };
 };

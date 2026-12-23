@@ -24,6 +24,10 @@
 import { reactive, ref, shallowRef, computed } from 'vue';
 import type { Bus, BusDsp } from '~/types/project';
 import { pageServerBase } from '~/utils/phoneRemote';
+import { createPeerLink, PeerError, type LiveSocket, type PeerProblem } from '~/utils/peerLink';
+import {
+  formatJoinCode, JOIN_MATCHMAKER, JOIN_STUN, joinSecret, OVER_INTERNET, takeJoinCode,
+} from '~/utils/overInternet';
 import type {
   EventConnection,
   EventTestRequest,
@@ -65,6 +69,17 @@ export interface RemoteSettings {
   authRequired?: boolean;
 }
 
+/** GET /api/internet/status. */
+export interface InternetStatus {
+  available: boolean;
+  enabled: boolean;
+  authRequired: boolean;
+  code: string | null;
+  joinPage: string | null;
+  state: 'off' | 'needs_accounts' | 'connecting' | 'ready' | 'unreachable';
+  connections: number;
+}
+
 /** GET /api/outputs: the machine's logical-output map, plus the built-in names. */
 export interface OutputMapChannel { device: string; hwChannel: number }
 export interface OutputMapEntry   { name: string; channels: OutputMapChannel[] }
@@ -89,12 +104,56 @@ export function useLiveplayServer() {
 export const IN_BROWSER = typeof window !== 'undefined' && !(window as any).electronAPI;
 
 function createClient() {
+  // ---- Over the internet (utils/overInternet.ts) --------------------
+  // Everything that leaves this file goes through httpFetch() and
+  // openLiveSocket(), so the rest of it doesn't know which way it goes.
+  const joinCode = OVER_INTERNET ? takeJoinCode() : null;
+  let secret: ReturnType<typeof joinSecret> | null = null;
+  const link = OVER_INTERNET ? createPeerLink({
+    matchmaker: JOIN_MATCHMAKER,
+    stun: JOIN_STUN,
+    secret: () => {
+      if (!joinCode) return Promise.reject(new PeerError('offline'));
+      secret ??= joinSecret(joinCode).catch((e) => { secret = null; throw e; });
+      return secret;
+    },
+  }) : null;
+  const httpFetch = (path: string, init?: RequestInit): Promise<Response> =>
+    link ? link.fetch(path, init) : fetch(httpBase.value + path, init);
+  const openLiveSocket = (): LiveSocket =>
+    link ? link.openSocket(authToken.value) : new WebSocket(wsUrl.value);
+
+  // Why there is no connection right now, when that is known.
+  const linkProblem    = ref<PeerProblem | null>(null);
+  // A server has answered to the code, whatever it said.
+  const linkReached    = ref(false);
+  // What runs there, once signed in.
+  const serverVersion  = ref('');
+  // Counted, so that the same thing happening twice is noticed twice:
+  // a command arrived too late to be carried out …
+  const lateCommands   = ref(0);
+  // … or something was tried that only works on the show's own network.
+  const refusedChanges = ref(0);
+  // The interface already shows the change. Put back what the server has.
+  let refusedTimer: ReturnType<typeof setTimeout> | null = null;
+  function refuseChange() {
+    refusedChanges.value++;
+    refusedTimer ??= setTimeout(() => { refusedTimer = null; reloadShow(); }, 500);
+  }
+  function reloadShow() {
+    if (!connected.value) return;
+    for (const cb of docPatchSubscribers) {
+      try { cb({ type: 'doc_patch', op: 'project_changed' }); } catch (e) { console.error('[liveplay] reload failed', e); }
+    }
+  }
+
   // ---- Server URL config (persisted via localStorage) ---------------
   // Desktop: the stored choice, else the local server. Browser: the server
   // that served this page, always — the UI and the API share one origin, so a
   // phone that scanned the QR code never types an address, and a stale stored
   // address from another venue cannot point it somewhere else.
-  const defaultUrl = (IN_BROWSER && pageServerBase()) ||
+  const defaultUrl = (OVER_INTERNET && (joinCode ? formatJoinCode(joinCode) : 'LivePlay')) ||
+                     (IN_BROWSER && pageServerBase()) ||
                      (typeof window !== 'undefined' &&
                       window.localStorage?.getItem('liveplay.serverUrl')) ||
                      'http://127.0.0.1:4480';
@@ -139,12 +198,18 @@ function createClient() {
   const remoteEnabled  = ref(false);
   // Bumped on every remote_changed broadcast, so the Settings pane re-reads.
   const remoteRevision = ref(0);
+  // The same for internet_changed.
+  const internetRevision = ref(0);
   // This page is on a phone and the server has no accounts, so it will not
   // let it in: the login screen says to set one up on the show computer.
   const remoteLocked   = ref(false);
 
+  // A page on the internet forgets it with the tab: other pages share its
+  // address, and another code is another server.
+  const tokenStore = () => OVER_INTERNET ? window.sessionStorage : window.localStorage;
+  const TOKEN_KEY  = joinCode ? `liveplay.authToken.${joinCode}` : 'liveplay.authToken';
   function loadStoredToken(): string {
-    try { return window.localStorage?.getItem('liveplay.authToken') || ''; }
+    try { return tokenStore()?.getItem(TOKEN_KEY) || ''; }
     catch { return ''; }   // private browsing, or storage disabled
   }
   const authToken = ref<string>(
@@ -153,8 +218,8 @@ function createClient() {
   function storeToken(token: string) {
     authToken.value = token;
     try {
-      if (token) window.localStorage?.setItem('liveplay.authToken', token);
-      else       window.localStorage?.removeItem('liveplay.authToken');
+      if (token) tokenStore()?.setItem(TOKEN_KEY, token);
+      else       tokenStore()?.removeItem(TOKEN_KEY);
     } catch { /* nothing we can do, and nothing that should break the desk */ }
   }
 
@@ -308,7 +373,7 @@ function createClient() {
   }
 
   // ---- WebSocket ----------------------------------------------------
-  let ws: WebSocket | null = null;
+  let ws: LiveSocket | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectDelay = 1500;         // start higher; backs off to 10 s
   // True after the *very first* successful onopen for this session. Used to
@@ -390,8 +455,8 @@ function createClient() {
     }
     try {
       // eslint-disable-next-line no-console
-      console.log('[liveplay] connecting to', wsUrl.value);
-      ws = new WebSocket(wsUrl.value);
+      console.log('[liveplay] connecting to', link ? 'the server over the internet' : wsUrl.value);
+      ws = openLiveSocket();
     } catch (e) {
       lastError.value = String(e);
       // eslint-disable-next-line no-console
@@ -405,6 +470,7 @@ function createClient() {
       reconnecting.value = false;
       reconnectDelay = 1500;
       lastError.value = null;
+      linkProblem.value = null;
       failedReconnectAttempts.value = 0;
       clearConnectionLostTimer();
       const wasLost = connectionLost.value;
@@ -426,6 +492,8 @@ function createClient() {
       // machine — the URL might look remote (LAN IP) but route to loopback,
       // and /api/whoami is the only authoritative answer.
       void refreshIsLocalServer();
+      if (link) void rest<any>('/api/state/summary')
+        .then((s) => { serverVersion.value = String(s?.server?.version ?? ''); }).catch(() => {});
       if (analyserBusId) wsSend({ type: 'set_analyser', busId: analyserBusId });
       if (!hasEverConnected) {
         hasEverConnected = true;
@@ -438,13 +506,29 @@ function createClient() {
         // cues added in the meantime show up; subscribers (useProject)
         // can listen on onPlaybackSnapshot to do a header re-sync as well.
         void fetchCues().catch(() => {});
+        // On the road the connection changes often, and whatever was edited in
+        // between never got here.
+        if (link) reloadShow();
       }
     };
 
+    // Only over the internet: nothing has been heard for a few seconds. The
+    // connection may come back by itself, and a Stop still gets through then.
+    ws.onquiet = (quiet: boolean) => {
+      connected.value = !quiet;
+      reconnecting.value = quiet;
+      if (quiet) { armConnectionLostTimer(); return; }
+      clearConnectionLostTimer();
+      connectionLost.value = false;
+    };
+
     ws.onclose = (event) => {
+      // Another connection has taken over already.
+      const replaced = !!link && event.code === link.replacedCode;
+      linkProblem.value = link ? (event.reason || null) : null;
       // A policy close means this session needs authorization again.
       // A phone asks every time: accounts may have been switched off.
-      if (event.code === 1008 || IN_BROWSER) authChecked.value = false;
+      if (event.code === 1008 || (IN_BROWSER && !replaced)) authChecked.value = false;
       const wasConnected = connected.value;
       connected.value = false;
       // Count pre-handshake closes — the socket bounced straight to close
@@ -455,7 +539,8 @@ function createClient() {
       // boot the welcome screen is the right place to notice a dead server,
       // not a modal over an empty app.
       if (hasEverConnected) armConnectionLostTimer();
-      scheduleReconnect();
+      if (replaced) connect();
+      else scheduleReconnect();
     };
 
     ws.onerror = (ev) => {
@@ -538,6 +623,7 @@ function createClient() {
           // buses_patched). Refetch so a strip's warn state clears without
           // needing a reload.
           if (payload.op === 'outputs_changed') void fetchBuses();
+          if (payload.op === 'internet_changed') internetRevision.value++;
           if (payload.op === 'remote_changed') {
             remoteEnabled.value = !!payload.enabled;
             remoteRevision.value++;   // hosts changed, too
@@ -619,6 +705,7 @@ function createClient() {
           break;
         case 'error':
           lastError.value = String(payload.message || 'server error');
+          if (payload.late) lateCommands.value++;
           break;
       }
     };
@@ -692,9 +779,10 @@ function createClient() {
   // login until it has asked, and requiring a login to ask would be a loop.
   async function checkAuth(): Promise<void> {
     try {
-      const res = await fetch(httpBase.value + '/api/auth/status');
+      const res = await httpFetch('/api/auth/status');
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
+      linkReached.value = true;
       authRequired.value = !!s.authRequired;
       needsSetup.value   = !!s.setupRequired;
       // Kept so the Accounts pane can tell the two OPEN postures apart. They
@@ -733,7 +821,7 @@ function createClient() {
     // We have a token and the server wants one — check it is still honoured
     // before opening a socket that would only be refused.
     try {
-      const res = await fetch(httpBase.value + '/api/auth/me', { headers: authHeader() });
+      const res = await httpFetch('/api/auth/me', { headers: authHeader() });
       if (res.status === 401) { clearCredentials(); needsLogin.value = true; }
       else if (res.ok) {
         const me = await res.json();
@@ -749,7 +837,7 @@ function createClient() {
   // wants accounts before it lets this page in.
   async function checkRemote(): Promise<void> {
     try {
-      const res = await fetch(httpBase.value + '/api/remote/status');
+      const res = await httpFetch('/api/remote/status');
       if (!res.ok) throw new Error(String(res.status));
       const s = await res.json();
       remoteEnabled.value = !!s.enabled;
@@ -764,7 +852,7 @@ function createClient() {
   async function login(name: string, password: string): Promise<boolean> {
     authError.value = null;
     try {
-      const res = await fetch(httpBase.value + '/api/auth/login', {
+      const res = await httpFetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, password }),
@@ -801,7 +889,7 @@ function createClient() {
   async function setupFirstUser(name: string, password: string): Promise<boolean> {
     authError.value = null;
     try {
-      const res = await fetch(httpBase.value + '/api/users', {
+      const res = await httpFetch('/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, password, role: 'admin' }),
@@ -829,7 +917,7 @@ function createClient() {
     const sentToken = authToken.value;
     let res: Response;
     try {
-      res = await fetch(url, {
+      res = await httpFetch(path, {
         ...init,
         // Merged after the spread, not before, so a caller passing its own
         // headers (the multipart upload does) cannot accidentally drop the
@@ -862,6 +950,8 @@ function createClient() {
       clearCredentials();
       throw new Error('401 — authentication required');
     }
+    if (link && res.status === 408) lateCommands.value++;
+    if (link && res.status === 403 && (init?.method ?? 'GET') !== 'GET') refuseChange();
     if (!res.ok) {
       const text = await res.text().catch(() => res.statusText);
       throw new Error(`${res.status} ${res.statusText} — ${text}`);
@@ -886,6 +976,7 @@ function createClient() {
     mixerChannels.value = await rest<ServerMixerChannel[]>('/api/mixers');
   }
   async function fetchDevices() {
+    if (link) return;   // the computer's wiring stays on its own network
     devices.value = await rest<ServerDeviceInfo[]>('/api/devices');
   }
   async function fetchProject() {
@@ -947,6 +1038,9 @@ function createClient() {
     const body: Record<string, any> = {};
     if (path) body.path = path;
     if (document) body.document = document;
+    // Over the internet the server saves what it has, where the show already
+    // is. The caller has sent its edits before.
+    if (link) { delete body.path; delete body.document; }
     return rest<any>('/api/project/save', {
       method: 'POST',
       body: JSON.stringify(body),
@@ -1027,7 +1121,7 @@ function createClient() {
     // credential — the route needs both, so the Authorization header goes on
     // as well. (These three multipart/binary calls sit outside rest(), so each
     // has to carry the header itself.)
-    const res = await fetch(httpBase.value + '/api/file/download?token=' +
+    const res = await httpFetch('/api/file/download?token=' +
                             encodeURIComponent(token), { headers: authHeader() });
     if (!res.ok) {
       const text = await res.text().catch(() => res.statusText);
@@ -1044,7 +1138,7 @@ function createClient() {
     const fd = new FormData();
     fd.append('file', file, filename ?? (file as File).name ?? 'import.lpa');
     fd.append('extractPath', extractPath);
-    const res = await fetch(httpBase.value + '/api/project/import', {
+    const res = await httpFetch('/api/project/import', {
       method: 'POST',
       headers: authHeader(),   // no Content-Type: the browser sets the boundary
       body: fd,
@@ -1305,6 +1399,14 @@ function createClient() {
   }
   async function patchRemote(patch: Partial<{ enabled: boolean; allowedHosts: string[] }>): Promise<RemoteSettings> {
     return rest<RemoteSettings>('/api/remote', { method: 'PATCH', body: JSON.stringify(patch) });
+  }
+
+  // ---- Internet access (this machine, or an administrator to change it)
+  async function fetchInternet(): Promise<InternetStatus> {
+    return rest<InternetStatus>('/api/internet/status');
+  }
+  async function patchInternet(patch: { enabled?: boolean; newCode?: boolean }): Promise<InternetStatus> {
+    return rest<InternetStatus>('/api/internet', { method: 'PATCH', body: JSON.stringify(patch) });
   }
 
   async function fetchServerConfig(): Promise<any> {
@@ -1681,6 +1783,7 @@ function createClient() {
   // have no row: "Main Out" falls back to the default device, "Preview Out"
   // stays silent. They are offered and mapped like any other name.
   async function fetchOutputs() {
+    if (link) return { version: 1, outputs: [] } as OutputMap;
     return rest<OutputMap>('/api/outputs');
   }
   async function saveOutputs(map: unknown) {
@@ -1723,7 +1826,7 @@ function createClient() {
   async function uploadFile(file: File | Blob, filename?: string) {
     const fd = new FormData();
     fd.append('file', file, filename ?? (file as File).name);
-    const res = await fetch(httpBase.value + '/api/upload', {
+    const res = await httpFetch('/api/upload', {
       method: 'POST',
       headers: authHeader(),   // no Content-Type: the browser sets the boundary
       body: fd,
@@ -1940,10 +2043,37 @@ function createClient() {
   // doc_patch over WebSocket once computation finishes.
   // Pass force=true to delete any cached waveform file and recompute from scratch.
   async function requestWaveformGeneration(path: string, itemUuid: string, force = false): Promise<void> {
+    if (link) {
+      // Read the one the show computer has, and hand it on as if it had just
+      // been made.
+      const wf = await fetchWaveform(itemUuid);
+      for (const cb of docPatchSubscribers)
+        cb({ type: 'doc_patch', op: 'waveform_ready', item_uuid: itemUuid, ...wf });
+      return;
+    }
     await rest('/api/waveform_generate', {
       method: 'POST',
       body: JSON.stringify({ path, item_uuid: itemUuid, force }),
     });
+  }
+
+  // ---- The network changes under us (internet only) ------------------
+  // From Wi-Fi to mobile data, out of a pocket, out of a tunnel: don't sit out
+  // the wait that was meant for a server that is gone.
+  if (link) {
+    const look = () => {
+      if (document.hidden) return;
+      link.check();
+      if (!connected.value && reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+        reconnectDelay = 1500;
+        connect();
+      }
+    };
+    window.addEventListener('online', look);
+    document.addEventListener('visibilitychange', look);
+    (navigator as any).connection?.addEventListener?.('change', look);
   }
 
   // ---- Cleanup ------------------------------------------------------
@@ -1958,6 +2088,15 @@ function createClient() {
     reconnecting,
     connectionLost,
     failedReconnectAttempts,
+    linkProblem,
+    linkReached,
+    serverVersion,
+    lateCommands,
+    refusedChanges,
+    refuseChange,
+    fetchInternet,
+    patchInternet,
+    internetRevision,
     lastError,
     cues,
     mixerChannels,

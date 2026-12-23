@@ -1,4 +1,7 @@
+import { joinPageHtml } from './scripts/join-page.mjs';
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
+const joinMatchmaker = process.env.LIVEPLAY_JOIN_MATCHMAKER ?? '';
 export default defineNuxtConfig({
   devtools: {
     enabled: true,
@@ -58,6 +61,12 @@ export default defineNuxtConfig({
   ],
 
   vite: {
+    // For the page on the internet (app/utils/overInternet.ts). Empty in the
+    // desktop app and in what a server serves on its own network.
+    define: {
+      __JOIN_MATCHMAKER__: JSON.stringify(joinMatchmaker),
+      __JOIN_STUN__: JSON.stringify(process.env.LIVEPLAY_JOIN_STUN ?? 'stun:stun.cloudflare.com:3478')
+    },
     css: {
       preprocessorOptions: {
         scss: {
@@ -68,6 +77,19 @@ export default defineNuxtConfig({
   },
 
   modules: [],
+
+  // The page on the internet is a build of its own, in a folder of its own, and
+  // says in its HTML what it may load and talk to (scripts/join-page.mjs).
+  ...(joinMatchmaker && {
+    nitro: { output: { dir: '.output-remote', publicDir: '.output-remote/public' } },
+    hooks: {
+      'nitro:init'(nitro: any) {
+        nitro.hooks.hook('prerender:generate', (route: any) => {
+          if (route.fileName?.endsWith('.html')) route.contents = joinPageHtml(route.contents, joinMatchmaker);
+        });
+      }
+    }
+  }),
 
   // Preserve the pre-Nuxt-4 non-strict TypeScript behaviour for this project.
   typescript: {

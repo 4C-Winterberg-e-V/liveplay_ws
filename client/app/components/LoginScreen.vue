@@ -33,6 +33,8 @@
 
         <p class="lgn-body">
           {{ isSetup ? t('login.setupMessage') : t('login.message', { url: server.serverUrl }) }}
+          <!-- A link can carry anybody's code. -->
+          <template v-if="overInternet">{{ t('internet.checkCode') }}</template>
         </p>
 
         <form class="lgn-form" @submit.prevent="submit">
@@ -88,6 +90,10 @@
               <span v-else class="material-symbols-rounded">{{ isSetup ? 'check' : 'login' }}</span>
               <span>{{ isSetup ? t('login.createAccount') : t('login.signIn') }}</span>
             </button>
+            <button v-if="overInternet" class="lgn-btn lgn-other" type="button" @click="forgetJoinCode">
+              <span class="material-symbols-rounded">pin</span>
+              <span>{{ t('internet.otherCode') }}</span>
+            </button>
             <!-- The way out that does not need a password: point at a
                  different server. Without it, an operator who has locked
                  themselves out of one rig cannot reach any other. -->
@@ -108,10 +114,12 @@
 
 <script setup lang="ts">
 import { IN_BROWSER } from '~/composables/useLiveplayServer';
+import { forgetJoinCode, OVER_INTERNET } from '~/utils/overInternet';
 
 const { t } = useLocalization();
 const server = useLiveplayServer();
 const inBrowser = IN_BROWSER;
+const overInternet = OVER_INTERNET;
 
 // Mirrors the server's kMinPasswordLength. The server is the authority and
 // will refuse a short one regardless; this only saves a round trip and lets
@@ -265,7 +273,8 @@ function openServerSettings() {
   border: 1px solid rgba(218, 30, 40, 0.3);
   margin: 0;
 }
-.lgn-actions { display: flex; gap: 8px; margin-top: 4px; }
+.lgn-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.lgn-btn.lgn-other { flex-basis: 100%; }
 .lgn-steps + .lgn-actions { margin-top: 16px; }
 .lgn-btn {
   display: inline-flex;

@@ -15,8 +15,12 @@ import { useShowControl } from '~/composables/useShowControl';
 import { useEvents } from '~/composables/useEvents';
 import { useConnectionGuard } from '~/composables/useConnectionGuard';
 
+import { hideJoinCode, IN_FRAME, OVER_INTERNET, takeJoinCode } from '~/utils/overInternet';
+
 export default defineNuxtPlugin(async () => {
   const server = useLiveplayServer();
+
+  if (OVER_INTERNET) useNuxtApp().hook('app:mounted', hideJoinCode);
 
   // Installs the while-disconnected input freeze and the post-reconnect
   // "does the server still have our project?" probe. Wired before the socket
@@ -61,8 +65,8 @@ export default defineNuxtPlugin(async () => {
         : `http://127.0.0.1:${cfg.localPort ?? 4480}`;
       if (url !== server.serverUrl) server.setServerUrl(url);
     });
-  } else {
-    server.connect();
+  } else if (!OVER_INTERNET || (takeJoinCode() && !IN_FRAME)) {
+    server.connect();   // without a code there is nobody to connect to yet
   }
 
   return {

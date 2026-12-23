@@ -83,11 +83,18 @@
 
       <p v-if="actionError" class="settings-help settings-help--warn">{{ actionError }}</p>
     </template>
+
+    <!-- ============================================================
+         4. From anywhere, over the internet. A switch of its own: it
+         works with phone remote off, and the other way round.
+         ============================================================ -->
+    <SettingsInternetAccess />
   </div>
 </template>
 
 <script setup lang="ts">
-import { encode } from 'uqr';
+import { qrPath as qrCode } from '~/utils/qrPath';
+import SettingsInternetAccess from './SettingsInternetAccess.vue';
 import type { RemoteSettings } from '~/composables/useLiveplayServer';
 import { IN_BROWSER } from '~/composables/useLiveplayServer';
 
@@ -175,17 +182,9 @@ watch(urls, (list) => {
   if (!list.includes(selectedUrl.value)) selectedUrl.value = list[0] ?? '';
 }, { immediate: true });
 
-// The QR code as one SVG path: no innerHTML, and crisp at any size.
-const qr = computed(() => selectedUrl.value
-  ? encode(selectedUrl.value, { ecc: 'M', border: 2 }) : null);
+const qr = computed(() => selectedUrl.value ? qrCode(selectedUrl.value) : null);
 const qrSize = computed(() => qr.value?.size ?? 0);
-const qrPath = computed(() => {
-  const q = qr.value;
-  if (!q) return '';
-  let d = '';
-  q.data.forEach((row, y) => row.forEach((on, x) => { if (on) d += `M${x} ${y}h1v1h-1z`; }));
-  return d;
-});
+const qrPath = computed(() => qr.value?.path ?? '');
 
 onMounted(async () => {
   void load();
@@ -196,8 +195,8 @@ onMounted(async () => {
   } catch { /* not the desktop app: the server URL is offered instead */ }
 });
 
-// Another desk flipped it, or accounts were switched on or off.
-watch([() => server.remoteRevision, () => server.authRequired], () => { if (!busy.value) void load(); });
+// Another desk flipped it, accounts were switched on or off, or somebody signed in.
+watch([() => server.remoteRevision, () => server.authRequired, () => server.authUser?.id], () => { if (!busy.value) void load(); });
 </script>
 
 <style lang="scss" scoped>
@@ -246,7 +245,8 @@ a.settings-btn { text-decoration: none; }
   cursor: pointer;
 }
 
-.remote-connect { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+// As specific as it is to win over the page's own .settings-field column.
+section.settings-field.remote-connect { display: flex; flex-direction: row; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
 .remote-connect-text { flex: 1 1 260px; min-width: 0; }
 .remote-qr {
   flex: 0 0 auto;

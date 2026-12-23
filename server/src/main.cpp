@@ -257,6 +257,10 @@ struct CliOptions {
     std::string bind_addr = "0.0.0.0";
     std::string pidfile;                   // optional; if set, write JSON {pid,port,startedAt}
     std::string web_root;                  // optional; the renderer build phone remote serves
+    // Internet access (net/webrtc_host.hpp). There is no public matchmaker yet.
+    std::string matchmaker;
+    std::string stun = "stun:stun.cloudflare.com:3478";
+    std::string join_page;                 // where browsers open it; for the QR code only
     bool        silent = false;            // --silent: no console, a tray icon instead
     bool        verbose   = false;
     int         start_delay_ms = 0;        // wait before binding (crash-restart uses this)
@@ -734,6 +738,12 @@ CliOptions parse_cli(int argc, char** argv, const std::filesystem::path& data_di
             if (const char* v = next_value()) opts.pidfile = v;
         } else if (a == "--web-root") {
             if (const char* v = next_value()) opts.web_root = v;
+        } else if (a == "--matchmaker") {
+            if (const char* v = next_value()) opts.matchmaker = v;
+        } else if (a == "--stun") {
+            if (const char* v = next_value()) opts.stun = v;
+        } else if (a == "--join-page") {
+            if (const char* v = next_value()) opts.join_page = v;
         } else if (a == "--silent") {
             // Acted on before parse_cli runs (see main); consumed here so it
             // is not reported as unknown.
@@ -826,6 +836,12 @@ CliOptions parse_cli(int argc, char** argv, const std::filesystem::path& data_di
                 "      --pidfile <path>  Write JSON {pid,port,startedAt} after binding\n"
                 "      --web-root <dir>  The built renderer, served to phones and tablets\n"
                 "                        while phone remote is switched on (off by default)\n"
+                "      --matchmaker <url>  Where browsers on the internet find this server\n"
+                "                        (wss://; without it internet access can't be turned on)\n"
+                "      --stun <url>      STUN server for internet access, or \"none\"\n"
+                "                        (default stun:stun.cloudflare.com:3478)\n"
+                "      --join-page <url> The page where people enter the join code (https://),\n"
+                "                        shown in the settings and in the QR code\n"
                 "      --silent          Run without a console window, showing an icon in\n"
                 "                        the system tray (menu bar on macOS) instead\n"
                 "      --start-delay-ms <n>  Wait <n> ms before binding (used by crash-restart)\n"
@@ -1305,6 +1321,10 @@ int server_main(int argc, char** argv) {
     if (opts.cors_allow_origin)  server_cfg.cors_allow_origin  = *opts.cors_allow_origin;
     server_cfg.remote_access_file = liveplay::util::path_to_utf8(data_dir / "remote-access.json");
     server_cfg.web_root           = opts.web_root;
+    server_cfg.internet_access_file = liveplay::util::path_to_utf8(data_dir / "internet-access.json");
+    server_cfg.matchmaker_url       = opts.matchmaker;
+    server_cfg.stun_url             = opts.stun == "none" ? std::string{} : opts.stun;
+    server_cfg.join_page_url        = opts.join_page;
 
     // What is actually in force, and who set it. Built here because this is the
     // only place that has seen all four tiers resolve; the control server just

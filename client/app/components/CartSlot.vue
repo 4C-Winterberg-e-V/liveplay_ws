@@ -21,12 +21,12 @@
 
     <!-- Empty slot: importing is an edit action, so in Show Mode the slot is
          inert (just a dimmed number) rather than a "click to import" target. -->
-    <div v-if="!hasItem" class="empty-slot" :class="{ 'empty-slot--inert': showMode }" @click="showMode ? undefined : handleImport()">
+    <div v-if="!hasItem" class="empty-slot" :class="{ 'empty-slot--inert': showMode || overInternet }" @click="showMode || overInternet ? undefined : handleImport()">
       <span class="slot-number">{{ displayNumber }}</span>
       <span v-if="keyLabel" class="key-label">{{ keyLabel }}</span>
-      <span v-if="!showMode" class="slot-hint">{{ t('cart.clickToImportOrPlaylist') }}</span>
+      <span v-if="!showMode && !overInternet" class="slot-hint">{{ t('cart.clickToImportOrPlaylist') }}</span>
       <button
-        v-if="!showMode"
+        v-if="!showMode && !overInternet"
         type="button"
         class="bind-playlist"
         :title="t('cart.startPlaylist')"
@@ -173,6 +173,7 @@
             :title="t('actions.edit')"
           />
           <ActionButton
+            v-if="!overInternet"
             icon="delete"
             highlight-color="var(--color-danger)"
             context="Cart"
@@ -241,6 +242,7 @@
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
 import { triggerRef } from 'vue';
 import { v4 as uuidv4 } from 'uuid';
 import type { AudioItem, GroupItem } from '~/types/project';
@@ -253,6 +255,9 @@ import { useOutputTarget, METER_COLORS } from '~/composables/useOutputTarget';
 import { calculatePerceivedLoudness, parseWaveformFileData } from '~/utils/audio';
 import { isSecondaryWindow } from '~/composables/useProject';
 import { isTabTarget, tabTarget } from '~/utils/tabs';
+
+// Files, tabs and what belongs to the computer are changed on the show's own network.
+const overInternet = OVER_INTERNET;
 
 const props = defineProps<{
   slot: number;

@@ -1,0 +1,34 @@
+# The matchmaker for remote access over the internet (matchmaker/README.md),
+# and the browser's half of the join code. Runs locally in the job; nothing is
+# deployed.
+name: Matchmaker
+
+on:
+  pull_request:
+    paths:
+      - 'matchmaker/**'
+      - 'client/app/utils/joinCode.ts'
+      - 'server/tests/data/join_vectors.json'
+      - '.github/workflows/matchmaker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: matchmaker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: matchmaker/package-lock.json
+      - run: npm ci
+      - run: npm run types
+      - run: npm test

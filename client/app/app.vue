@@ -4,6 +4,7 @@
          own socket, so every one of them can be the window that finds the
          server wants a login. Renders nothing until that happens. -->
     <LoginScreen />
+    <JoinScreen v-if="OVER_INTERNET" />
 
     <!-- Each window can open Settings, including the detached mixer's outputs editor. -->
     <SettingsPage />
@@ -195,10 +196,13 @@
 
     <!-- Outside the window branches: files can be dropped on a detached cart. -->
     <ImportNotice />
+    <PeerNotice v-if="overInternet" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { OVER_INTERNET } from '~/utils/overInternet';
+const overInternet = OVER_INTERNET;
 import 'material-symbols';
 import { accentForTheme } from '~/utils/accentPalette';
 import CartPlayer from './components/CartPlayer.vue';

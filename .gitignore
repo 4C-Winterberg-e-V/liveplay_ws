@@ -7,6 +7,7 @@ client/node_modules/
 client/.nuxt/
 .output/
 client/.output/
+client/.output-remote/
 dist/
 client/dist/
 dist-electron/
@@ -24,6 +25,7 @@ client/dist-electron/
 package-lock.json
 !/package-lock.json
 !/docs-site/package-lock.json
+!/matchmaker/package-lock.json
 build/
 !client/build/
 out/

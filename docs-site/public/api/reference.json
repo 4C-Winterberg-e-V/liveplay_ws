@@ -96,7 +96,7 @@
         "setupRequired": true,
         "tokenTtlSeconds": 2592000
       },
-      "notes": "setupRequired means there are no accounts, not merely that login is disabled.",
+      "notes": "setupRequired means there are no accounts, not merely that login is disabled. tokenTtlSeconds is 64800 (18 hours) over the internet.",
       "errors": [],
       "sourceLine": 2644
     },
@@ -533,6 +533,110 @@
         ]
       ],
       "sourceLine": 2976
+    },
+    {
+      "methods": [
+        "GET"
+      ],
+      "path": "/api/internet/status",
+      "title": "Read internet access and its join code",
+      "category": "Server and authentication",
+      "auth": "Operator",
+      "apiToken": "No",
+      "fields": [],
+      "request": null,
+      "response": {
+        "available": true,
+        "enabled": true,
+        "authRequired": true,
+        "code": "XHF4-SD45-45DH",
+        "joinPage": "https://example.org/liveplay/remote/",
+        "state": "ready",
+        "connections": 1
+      },
+      "notes": "Remote access over the internet: a browser with the join code and an account connects over WebRTC. Everybody who is signed in sees the code; API tokens don't. available is false while the server was started without --matchmaker, and then it can't be turned on. state is off, needs_accounts, connecting, ready or unreachable (the matchmaker). code is null while access or accounts are off. connections counts signed-in browsers. joinPage is where the code is entered (--join-page), or null. Not available over the internet itself.",
+      "errors": []
+    },
+    {
+      "methods": [
+        "PATCH"
+      ],
+      "path": "/api/internet",
+      "title": "Turn internet access on or off, or replace the join code",
+      "category": "Server and authentication",
+      "auth": "Admin",
+      "apiToken": "No",
+      "fields": [
+        [
+          "enabled",
+          "boolean",
+          "No",
+          "-",
+          "Turn access on or off. On needs accounts and a matchmaker and makes a code; off ends every connection."
+        ],
+        [
+          "newCode",
+          "boolean",
+          "No",
+          "false",
+          "Replace the join code. Ends every connection; the old code is worth nothing from then on."
+        ]
+      ],
+      "request": {
+        "enabled": true
+      },
+      "response": {
+        "available": true,
+        "enabled": true,
+        "authRequired": true,
+        "code": "XHF4-SD45-45DH",
+        "joinPage": "https://example.org/liveplay/remote/",
+        "state": "ready",
+        "connections": 1
+      },
+      "notes": "Connections are cut off before this answers. Turning it on while it is on keeps the code. A code doesn't expire: it stays until it is replaced or access is turned off. Broadcasts internet_changed. While accounts are off only this machine may turn it off. Not available over the internet itself.",
+      "errors": [
+        [
+          "403",
+          "internet access can only be changed on the computer running the server"
+        ],
+        [
+          "400",
+          "expected JSON"
+        ],
+        [
+          "400",
+          "expected an object"
+        ],
+        [
+          "400",
+          "enabled: expected a boolean"
+        ],
+        [
+          "400",
+          "newCode: expected a boolean"
+        ],
+        [
+          "400",
+          "newCode: internet access is being turned off"
+        ],
+        [
+          "409",
+          "this server has no matchmaker to use (--matchmaker)"
+        ],
+        [
+          "409",
+          "internet access needs accounts: set up an account first"
+        ],
+        [
+          "409",
+          "internet access is off"
+        ],
+        [
+          "500",
+          "could not write internet-access.json"
+        ]
+      ]
     },
     {
       "methods": [
@@ -5364,7 +5468,7 @@
           }
         ]
       },
-      "notes": "Path: engine cue id. Example uses buckets=2. Bucket values are linear amplitudes, not dB; channel arrays follow source channel order. No explicit range check at route boundary.",
+      "notes": "Path: engine cue id or item uuid. By item uuid the waveform stored beside the show is returned when it has the requested number of buckets. Example uses buckets=2. Bucket values are linear amplitudes, not dB; channel arrays follow source channel order. No explicit range check at route boundary.",
       "errors": [
         [
           "404",
@@ -9974,6 +10078,25 @@
         "example": {
           "type": "doc_patch",
           "op": "remote_changed",
+          "enabled": true
+        },
+        "notes": ""
+      },
+      {
+        "op": "internet_changed",
+        "purpose": "Internet access was turned on or off, or its join code replaced",
+        "fields": [
+          [
+            "enabled",
+            "boolean",
+            "Yes",
+            "-",
+            "Whether internet access is on. The code is not in here; read GET /api/internet/status."
+          ]
+        ],
+        "example": {
+          "type": "doc_patch",
+          "op": "internet_changed",
           "enabled": true
         },
         "notes": ""

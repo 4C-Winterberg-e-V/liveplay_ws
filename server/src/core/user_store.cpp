@@ -615,7 +615,7 @@ std::optional<UserStore::Principal> UserStore::authenticate(
     return found;
 }
 
-std::string UserStore::mint_token(const Principal& p) const {
+std::string UserStore::mint_token(const Principal& p, std::int64_t ttl_seconds) const {
     std::string secret;
     std::uint64_t epoch = 0;
     {
@@ -633,7 +633,7 @@ std::string UserStore::mint_token(const Principal& p) const {
     const json payload{
         {"u", p.id},
         {"e", epoch},
-        {"x", now_unix() + kTokenTtlSeconds},
+        {"x", now_unix() + ttl_seconds},
     };
     const std::string body = payload.dump();
     const std::string body_b64 =
