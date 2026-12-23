@@ -1,6 +1,6 @@
 # Plan: control LivePlay over the internet with WebRTC
 
-Status: 23 December 2026, phases 0 and 1 are done. Nothing is
+Status: 23 December 2026, phases 0 to 2 are done. Nothing is
 reachable from the internet yet. Based on
 `feature/phone-remote` (at bfb8ddb) and the "Web remote" section of the
 [roadmap](https://github.com/tdoukinitsas/liveplay/blob/main/ROADMAP.md), which
@@ -146,12 +146,30 @@ an empty save and use `/api/waveform/<cue>`.
 
 ### Phase 2: Join code and matchmaker
 
-- [ ] Create the code, store it encrypted, revoke and replace it
-- [ ] Matchmaker with one host per room, size and rate limits and no stored
+- [x] Create the code, store it encrypted, revoke and replace it
+- [x] Matchmaker with one host per room, size and rate limits and no stored
       content; runs only locally with Wrangler for now
-- [ ] Shared test vectors for C++ and TypeScript
+- [x] Shared test vectors for C++ and TypeScript
 
-Done when both sides exchange sealed messages and tampering is detected.
+Result: the parts exist and are tested, but nothing in LivePlay uses them before
+phase 3. There is no switch, API route or matchmaker address yet.
+
+- The code and its cryptography are in `server/src/core/join_code.cpp` and
+  `client/app/utils/joinCode.ts`. Both are held to
+  `server/tests/data/join_vectors.json`. Each direction has its own key, and
+  every message is bound to one attempt, so neither can be swapped or replayed.
+- `server/src/core/internet_access.cpp` keeps the code, sealed with the key of
+  this computer. If the code can't be stored, access isn't turned on.
+- The matchmaker is in [`matchmaker/`](../matchmaker/README.md), with its
+  messages and limits. The first server to use a room keeps it with a secret
+  token. Otherwise somebody who knows the code could pose as the server and
+  collect passwords.
+- Tested in Cloudflare's own runtime on Linux, not in its cloud. There, the
+  limit per address is counted per location and only roughly.
+
+For phase 3: derive the keys away from the audio and API threads (it takes about
+0.1 seconds and 64 MB), and take the message names and close codes from the
+matchmaker's README.
 
 ### Phase 3: WebRTC in the server
 
