@@ -16,6 +16,10 @@
 // and returns, so a 30 s fade never holds up the next cue. The connection's
 // "Max level" caps every fader and send this plugin sets.
 //
+// The Remote pane's live faders (set_level / read_levels) use the same
+// addresses and the same fader law: a move is one packet, and the pane follows
+// the desk by reading the faders back a few times a second.
+//
 // Protocol notes come from Behringer's X AIR OSC tables (the community's
 // extraction of them), the Bitfocus Companion X Air module, and Patrick-Gilles
 // Maillot's X32/X-Air tools; FX parameter ranges from xair_fx_table.inc. All
@@ -128,6 +132,29 @@ std::vector<Send> sends() {
     for (int f = 1; f <= 4; ++f)
         out.push_back({two(6 + f), "FX send " + std::to_string(f), "/fxsend/" + std::to_string(f) + "/config/name"});
     return out;
+}
+
+// A live level's addresses: its value, and its ON switch ("" when it has
+// none, as a send hasn't). nullopt, with `why`, for a target that isn't one.
+struct LevelAddresses { std::string value, on; };
+std::optional<LevelAddresses> level_addresses(const LevelTarget& t, std::string& why) {
+    const std::string strip = opt_string(t.options, "strip");
+    if (t.kind == "fader") {
+        if (!valid_strip(strip, true)) { why = "unknown strip '" + strip + "'"; return std::nullopt; }
+        return LevelAddresses{"/" + strip + "/mix/fader", "/" + strip + "/mix/on"};
+    }
+    if (t.kind == "send") {
+        if (!valid_strip(strip, false)) { why = "unknown strip '" + strip + "'"; return std::nullopt; }
+        const std::string to = opt_string(t.options, "send");
+        const auto all = sends();
+        if (std::none_of(all.begin(), all.end(), [&](const Send& s) { return s.value == to; })) {
+            why = "unknown send '" + to + "'";
+            return std::nullopt;
+        }
+        return LevelAddresses{"/" + strip + "/mix/" + to + "/level", ""};
+    }
+    why = "unknown X Air level '" + t.kind + "'";
+    return std::nullopt;
 }
 
 // Routing sources, in the mixer's order (0..55; USB outputs accept 0..37).
@@ -321,6 +348,28 @@ public:
                 field("maxLevelDb", "Max level", "number",
                       {{"default", 10.0}, {"min", kSilenceDb}, {"max", 10.0}, {"step", 0.5}, {"unit", "dB"},
                        {"help", "No fader or send set by an event goes above this."}}),
+            })},
+            // The Remote pane's live faders (Plugin::set_level / read_levels).
+            {"levels", json::array({
+                json{{"id", "fader"}, {"label", "Fader"}, {"summary", "{strip}"},
+                     {"min", kSilenceDb}, {"max", 10.0}, {"unit", "dB"},
+                     {"mute", true}, {"feedback", true},
+                     {"fields", json::array({
+                         field("strip", "Strip", "enum",
+                               {{"default", "ch/01"}, {"options", all_strip_opts}, {"optionsFrom", "strips"},
+                                {"required", true}}),
+                     })}},
+                json{{"id", "send"}, {"label", "Send level"}, {"summary", "{strip} → {send}"},
+                     {"min", kSilenceDb}, {"max", 10.0}, {"unit", "dB"},
+                     {"mute", false}, {"feedback", true},
+                     {"fields", json::array({
+                         field("strip", "From", "enum",
+                               {{"default", "ch/01"}, {"options", strip_opts}, {"optionsFrom", "send-sources"},
+                                {"required", true}}),
+                         field("send", "To", "enum",
+                               {{"default", "01"}, {"options", send_opts}, {"optionsFrom", "sends"},
+                                {"required", true}}),
+                     })}},
             })},
             {"actions", json::array({
                 // For the connection editor's Test: changes nothing on the desk.
@@ -600,6 +649,73 @@ public:
             return r;
         }
         r.error = "no option source '" + source + "'";
+        return r;
+    }
+
+    // A hand on a Remote fader: one packet, capped like every level this
+    // plugin sets, and it ends any fade an event has running on that fader.
+    Result set_level(const json& connection, const LevelTarget& target,
+                     std::optional<double> db, std::optional<bool> muted) override {
+        std::string why;
+        const auto addr = level_addresses(target, why);
+        if (!addr) return Result::fail(why);
+        if (muted && addr->on.empty()) return Result::fail("a send has no mute");
+        if (db && !std::isfinite(*db)) return Result::fail("the level isn't a number");
+        if (opt_number_invalid(connection, "maxLevelDb"))
+            return Result::fail("this connection's maximum level isn't a number");
+
+        std::shared_ptr<Mixer> mixer;
+        try { mixer = mixer_for(connection); }
+        catch (const std::exception& e) { return Result::fail(e.what()); }
+
+        if (db) {
+            const double cap = std::clamp(opt_number(connection, "maxLevelDb", 10.0), kSilenceDb, 10.0);
+            const double target_db = std::min(std::clamp(*db, kSilenceDb, 10.0), cap);
+            if (auto r = level_to(mixer, addr->value, target_db, 0.0); !r.ok) return r;
+        }
+        if (muted) {
+            // "on" is the channel's ON button: 0 = muted.
+            if (auto r = sent(mixer->send({addr->on, {osc::Arg::integer(*muted ? 0 : 1)}})); !r.ok)
+                return r;
+        }
+        return {};
+    }
+
+    // Every target's fader (and ON button) in one burst of gets: the mixer
+    // answers each address with its value.
+    LevelsRead read_levels(const json& connection, const std::vector<LevelTarget>& targets) override {
+        LevelsRead r;
+        r.values.resize(targets.size());
+        std::shared_ptr<Mixer> mixer;
+        try { mixer = mixer_for(connection); }
+        catch (const std::exception& e) { r.error = e.what(); return r; }
+
+        std::vector<std::optional<LevelAddresses>> addrs(targets.size());
+        std::vector<std::string> ask;
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            std::string why;
+            addrs[i] = level_addresses(targets[i], why);
+            if (!addrs[i]) continue;
+            ask.push_back(addrs[i]->value);
+            if (!addrs[i]->on.empty()) ask.push_back(addrs[i]->on);
+        }
+        std::sort(ask.begin(), ask.end());
+        ask.erase(std::unique(ask.begin(), ask.end()), ask.end());
+        if (ask.empty()) return r;
+
+        const auto got = mixer->get(ask);
+        if (got.empty()) {
+            r.error = "the mixer at " + mixer->host() + " isn't answering";
+            return r;
+        }
+        for (std::size_t i = 0; i < targets.size(); ++i) {
+            if (!addrs[i]) continue;
+            if (auto it = got.find(addrs[i]->value); it != got.end() && !it->second.args.empty())
+                r.values[i].db = fader_to_db(it->second.args[0].number());
+            if (addrs[i]->on.empty()) continue;
+            if (auto it = got.find(addrs[i]->on); it != got.end() && !it->second.args.empty())
+                r.values[i].muted = it->second.args[0].number() == 0;
+        }
         return r;
     }
 

@@ -23,6 +23,7 @@
 // =====================================================================
 import { reactive, ref, shallowRef, computed } from 'vue';
 import type { Bus, BusDsp } from '~/types/project';
+import type { RemoteLayout } from '~/types/remote';
 import { pageServerBase } from '~/utils/phoneRemote';
 import type {
   EventConnection,
@@ -1907,6 +1908,29 @@ function createClient() {
     }));
   }
 
+  // ---- Remote pane --------------------------------------------------
+  // The layout has its own route, like the cart keys: the server answers
+  // every client with remote_layout_changed. Buttons fire through REST (one answer
+  // per press, which the tile flashes); faders go over the socket, because a
+  // drag is a stream and only its latest value matters.
+  async function fetchRemoteLayout(): Promise<RemoteLayout> {
+    return rest<RemoteLayout>('/api/project/remote');
+  }
+  async function saveRemoteLayout(layout: RemoteLayout): Promise<RemoteLayout> {
+    return rest<RemoteLayout>('/api/project/remote', { method: 'PUT', body: JSON.stringify(layout) });
+  }
+  async function fireRemoteControl(id: string): Promise<{ ok: boolean; error?: string }> {
+    return await settleEventJob(await rest<{ ok: boolean; error?: string }>(
+      `/api/project/remote/controls/${encodeURIComponent(id)}/fire`, { method: 'POST', body: '{}' }));
+  }
+  function setRemoteLevel(controlId: string, value: { db?: number; muted?: boolean }) {
+    wsSend({ type: 'remote_level', controlId, ...value });
+  }
+  /** This window shows a Remote pane (on) or no longer does (off). */
+  function watchRemoteLevels(on: boolean) {
+    wsSend({ type: 'remote_watch', on });
+  }
+
   // Land a file dropped from the OS into the server's media root and return
   // the absolute server path it now lives at (or null on failure).
   //
@@ -2047,6 +2071,11 @@ function createClient() {
     fetchEventConnections,
     saveEventConnections,
     testEvent,
+    fetchRemoteLayout,
+    saveRemoteLayout,
+    fireRemoteControl,
+    setRemoteLevel,
+    watchRemoteLevels,
     fetchEventOptions,
     discoverEventDevices,
     requestWaveformGeneration,

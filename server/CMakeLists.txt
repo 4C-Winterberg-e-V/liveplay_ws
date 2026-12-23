@@ -188,6 +188,7 @@ add_executable(liveplay-server
     src/core/user_prefs.cpp
     src/core/server_config.cpp
     src/core/backup_manager.cpp
+    src/core/remote_levels.cpp
     src/net/control_server.cpp
     src/net/discovery.cpp
 
@@ -302,6 +303,15 @@ if(LIVEPLAY_BUILD_TESTS)
     )
     target_link_libraries(liveplay-show-tabs-tests PRIVATE nlohmann_json::nlohmann_json)
     add_test(NAME show_tabs COMMAND liveplay-show-tabs-tests)
+
+    # The Remote pane's layout: every control fits the raster, no credential
+    # in a step is kept, cleaning is idempotent.
+    add_executable(liveplay-remote-controls-tests tests/remote_controls_test.cpp)
+    target_include_directories(liveplay-remote-controls-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    target_link_libraries(liveplay-remote-controls-tests PRIVATE nlohmann_json::nlohmann_json)
+    add_test(NAME remote_controls COMMAND liveplay-remote-controls-tests)
 
     # Credentials in HTTP headers: never shown, never lost (F-01, F-23).
     add_executable(liveplay-secret-headers-tests tests/secret_headers_test.cpp)
