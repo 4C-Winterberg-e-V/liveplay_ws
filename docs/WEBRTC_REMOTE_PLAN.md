@@ -210,13 +210,37 @@ Not covered: real networks, and the STUN server, which the tests leave out.
 
 ### Phase 4: Client
 
-- [ ] Transport layer with two variants: the existing HTTP/WebSocket and WebRTC;
+- [x] Transport layer with two variants: the existing HTTP/WebSocket and WebRTC;
       almost all network calls are in `useLiveplayServer.ts`
-- [ ] Reconnect automatically when the network changes (Wi-Fi to mobile data)
-- [ ] Settings: switch, code, QR code, "Replace code", connected devices; plus
+- [x] Reconnect automatically when the network changes (Wi-Fi to mobile data)
+- [x] Settings: switch, code, QR code, "Replace code", connected devices; plus
       translations and screenshots
 
-Done when the phone interface works the same over both transports.
+Result: the phone interface runs the same steps over both transports, checked with
+a real browser, the local matchmaker and the real server
+(`server/tests/e2e/webrtc-ui-e2e.mjs`).
+
+- `client/app/utils/peerLink.ts` looks like `fetch()` and a WebSocket. It is only in
+  a build made with `LIVEPLAY_JOIN_MATCHMAKER=wss://…`; the desktop app and the page
+  a server serves on its own network contain none of it, nor libsodium.
+- The code comes from the part of the address behind `#`, which the QR code carries.
+  Entering it by hand is phase 5. Code and sign-in are kept per tab.
+- After three seconds of silence a second connection is set up while the first is
+  kept, and whichever speaks first is used. Then a Stop is said again, a GO never is.
+  A page that comes back to the front or online checks at once.
+- A command that came too late is not carried out, and the page says so. A change
+  that isn't allowed from the internet is said too and put back. Buttons for files,
+  tabs, buses and the computer's settings are not shown there.
+- An edited cue is sent as its changed fields only, and saving is done by the server
+  from what it has, so the page never names a file.
+- The server got `--join-page <url>` for the QR code, and answers
+  `GET /api/waveform/<item uuid>` from the waveform stored beside the show.
+- The settings section only appears on a server started with `--matchmaker`.
+- Translated into German. The other languages show English, like the rest of the
+  phone remote pane.
+
+Not covered: a real change between Wi-Fi and mobile data, and Safari. Both are part
+of the field test in phase 6.
 
 ### Phase 5: Join page
 
