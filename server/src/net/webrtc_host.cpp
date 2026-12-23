@@ -568,7 +568,7 @@ struct WebRtcHost::Impl {
         peer->pc->onDataChannel([this, weak](std::shared_ptr<rtc::DataChannel> dc) {
             if (const auto p = weak.lock()) on_channel(p, std::move(dc));
         });
-        peer->pc->onStateChange([this, weak](rtc::PeerConnection::State s) {
+        peer->pc->onStateChange([weak](rtc::PeerConnection::State s) {
             const auto p = weak.lock();
             if (!p) return;
             if (s == rtc::PeerConnection::State::Connected) p->connected = true;
@@ -614,7 +614,7 @@ struct WebRtcHost::Impl {
         if ((label != "live" && label != "rest" && label != "meters") || !peer->adopt(label, dc))
             return end(peer);
         const std::weak_ptr<Peer> weak = peer;
-        dc->onClosed([this, weak] { if (const auto p = weak.lock()) end(p); });
+        dc->onClosed([weak] { if (const auto p = weak.lock()) end(p); });
         if (label == "rest") {
             dc->setBufferedAmountLowThreshold(kRestBuffered / 2);
             dc->onBufferedAmountLow([weak] { if (const auto p = weak.lock()) p->answers.pump(); });
@@ -622,7 +622,7 @@ struct WebRtcHost::Impl {
         }
         auto reader = std::make_shared<core::PeerFrameReader>();
         dc->onMessage(
-            [this, weak, reader, live = label == "live", meters = label == "meters"](rtc::binary b) {
+            [weak, reader, live = label == "live", meters = label == "meters"](rtc::binary b) {
                 const auto p = weak.lock();
                 if (!p || p->closing || meters) return;
                 auto m = reader->push({reinterpret_cast<const char*>(b.data()), b.size()});
@@ -631,7 +631,7 @@ struct WebRtcHost::Impl {
                 const bool read = !live && m->data.starts_with(R"({"method":"GET")");
                 if (!(read ? p->reads : p->commands).push(std::move(*m), live)) end(p);
             },
-            [this, weak](std::string) { if (const auto p = weak.lock()) end(p); });
+            [weak](std::string) { if (const auto p = weak.lock()) end(p); });
     }
 
     // -----------------------------------------------------------------------
@@ -713,11 +713,11 @@ struct WebRtcHost::Impl {
             const auto opened = server.open_peer_socket(
                 peer->id, it != j.end() && it->is_string() ? it->get<std::string>() : std::string{},
                 // Called with the server's locks held: hand over and return.
-                {[this, weak](std::string t) {
+                {[weak](std::string t) {
                      const auto p = weak.lock();
                      if (p && !p->closing && !p->send_live(t)) end(p);
                  },
-                 [this, weak](const std::string&) { if (const auto p = weak.lock()) end(p); },
+                 [weak](const std::string&) { if (const auto p = weak.lock()) end(p); },
                  [weak](const std::string& t) {
                      const auto p = weak.lock();
                      if (p && !p->closing) p->send_meters(t);
