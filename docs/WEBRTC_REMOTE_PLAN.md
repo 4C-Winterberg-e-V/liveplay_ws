@@ -53,6 +53,11 @@ so we raise the version.
   XChaCha20-Poly1305, so the matchmaker can't sit in the middle unnoticed.
 - The code goes after the `#` in the address, which keeps it out of server
   logs.
+- A code doesn't expire. It stays valid until someone replaces it or turns
+  remote access off, so nobody loses access in the middle of a show. The code
+  alone is never enough: signing in with an account is always required.
+- Signed-in people see the code, and the server prints it to its console. It is
+  never written to log files or given to API tokens.
 
 ### Connecting to the existing API
 
@@ -80,7 +85,7 @@ so we raise the version.
 could fire seconds later. Commands that trigger something therefore expire after
 about 2 seconds. Stop is always carried out.
 
-### Permissions over the internet (proposal)
+### Permissions over the internet
 
 Running the show is allowed. Files, uploads, accounts, API tokens and server
 settings stay blocked in the first version, for administrators too.
@@ -175,8 +180,6 @@ Done when the whole flow works locally, from the code to GO.
 
 | Question | Recommendation | Needed by |
 |---|---|---|
-| Do administrator functions stay blocked over the internet? | yes | phase 1 |
-| Who sees the join code? The roadmap says every client and the console. | only signed-in people and the console, not log files | phase 2 |
 | Who provides the Cloudflare account, and where does the test join page live? | open | phase 6 |
 | Do we need TURN, and who runs it? | decide after measuring | after phase 6 |
 
