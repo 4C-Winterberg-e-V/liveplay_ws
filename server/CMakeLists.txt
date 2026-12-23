@@ -295,6 +295,11 @@ if(LIVEPLAY_BUILD_TESTS)
     )
     add_test(NAME meter COMMAND liveplay-meter-tests)
 
+    # What somebody sends can't fill the log or write lines of its own.
+    add_executable(liveplay-logger-tests tests/logger_test.cpp src/logger.cpp)
+    target_include_directories(liveplay-logger-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    add_test(NAME logger COMMAND liveplay-logger-tests)
+
     # Device-name normalisation: a renumbered Windows endpoint is the same
     # device, a different channel pair is not.
     add_executable(liveplay-device-name-tests tests/device_name_test.cpp)
