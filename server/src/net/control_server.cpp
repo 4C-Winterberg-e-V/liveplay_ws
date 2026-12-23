@@ -1124,6 +1124,11 @@ bool ControlServer::start() {
         broadcast_doc_patch(patch);
     });
 
+    // Crow registers SIGINT and SIGTERM for itself in run(), which replaces the
+    // process's own handlers: the signal would stop Crow alone and never reach
+    // main(), leaving the process running. Shutdown is main()'s to start.
+    impl_->app.signal_clear();
+
     // Crow's SimpleApp::run() blocks; we shove it on a worker thread.
     impl_->app_thread = std::thread([this] {
         try {

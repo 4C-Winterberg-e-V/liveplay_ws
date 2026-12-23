@@ -76,6 +76,7 @@ Each accepts an optional server executable path. Their default points at the Win
 | `users-e2e.js` | Profile pictures and account export/import; runs two servers (`LIVEPLAY_E2E_PORT`, default 4491, and the next port) from a temporary copy of the binary, so it never touches the real users file |
 | `user-prefs-e2e.js` | Profiles and restart; temporarily owns users and prefs |
 | `server-config-e2e.js` | Stored/effective configuration and lock; temporarily owns configuration |
+| `shutdown-e2e.js` | SIGINT, SIGTERM and SIGHUP end the process cleanly, with and without a WebSocket open; Linux and macOS only (`LIVEPLAY_E2E_PORT`, default 4581), uses temporary data directories |
 
 Run these serially. Read their setup/cleanup code before using a binary directory that contains real installation data.
 
