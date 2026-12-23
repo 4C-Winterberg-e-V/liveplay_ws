@@ -244,20 +244,39 @@ of the field test in phase 6.
 
 ### Phase 5: Join page
 
-- [ ] Separate build under `/liveplay/remote/` with code entry, sign-in and clear
+- [x] Separate build under `/liveplay/remote/` with code entry, sign-in and clear
       error messages
-- [ ] Load the interface only from the page itself, never from the connected
+- [x] Load the interface only from the page itself, never from the connected
       server; strict Content Security Policy
-- [ ] Keep the sign-in token per tab and for less than today's 30 days, because
+- [x] Keep the sign-in token per tab and for less than today's 30 days, because
       the page shares its origin with the documentation site
-- [ ] Show a notice when the server and page versions don't match
+- [x] Show a notice when the server and page versions don't match
 
-Done when the whole flow works locally, from the code to GO.
+Result: `LIVEPLAY_JOIN_MATCHMAKER=wss://… npm run build:remote -w client` makes the
+page as static files with relative addresses. It isn't published anywhere: that
+needs the matchmaker's address (phase 6). `webrtc-ui-e2e.mjs` goes from typing the
+code to GO under `/liveplay/remote/`, locally.
+
+- The matchmaker's address is fixed in the build. A page that took it from a link
+  could be pointed at somebody else's.
+- The policy is in the HTML, because GitHub Pages sends no headers of ours. It
+  allows scripts from the page only, plus the one inline script Nuxt writes, by its
+  hash, and WebAssembly for libsodium. The page connects to itself and the
+  matchmaker. WebRTC can't be restricted by a policy that browsers follow today.
+- `frame-ancestors` only works as a header, so the page itself refuses to start in a
+  frame.
+- A sign-in over the internet lasts 18 hours. With 24, somebody who signed in for
+  one show would be asked again in the middle of the next day's.
+- The version notice compares the first two numbers: 2.6.1 and 2.6.3 go together.
+- The build leaves out the request to Google Fonts that the styles contain; the icon
+  font is in the build anyway.
 
 ### Phase 6: Hardening and field test
 
 - [ ] Tests with packet loss, high latency, dropped connections and malformed
       messages, followed by a security review
+- [ ] Make the first visit lighter: the icon font alone is 5 MB, a long wait on a
+      weak mobile connection
 - [ ] Field test with an iPhone and an Android phone on mobile data
 - [ ] Documentation and privacy notice: the matchmaker and the STUN provider see
       IP addresses
