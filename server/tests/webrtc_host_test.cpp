@@ -379,11 +379,11 @@ static void run(const std::filesystem::path& dir) {
             return std::pair{r["expiresIn"].get<long long>(), until - static_cast<long long>(std::time(nullptr))};
         };
         const auto body = json{{"name", "op"}, {"password", "password2"}}.dump();
-        const auto far  = life(b.call("POST", "/api/auth/login", body).body);
-        const auto near = life(desk.Post("/api/auth/login", body, "application/json")->body);
-        check("signed in for hours", far.first == 18 * 3600 && std::abs(far.second - far.first) < 60,
-              std::to_string(far.first) + " " + std::to_string(far.second));
-        check("and for a month at the desk", near.first == 30 * 86400 && std::abs(near.second - near.first) < 60);
+        const auto away  = life(b.call("POST", "/api/auth/login", body).body);
+        const auto at_desk = life(desk.Post("/api/auth/login", body, "application/json")->body);
+        check("signed in for hours", away.first == 18 * 3600 && std::abs(away.second - away.first) < 60,
+              std::to_string(away.first) + " " + std::to_string(away.second));
+        check("and for a month at the desk", at_desk.first == 30 * 86400 && std::abs(at_desk.second - at_desk.first) < 60);
     }
     check("goes live", b.open_live());
     check("counted", status()["connections"] == 1);
