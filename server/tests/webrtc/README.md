@@ -3,7 +3,9 @@
 Phase 0 of the [WebRTC plan](../../../docs/WEBRTC_REMOTE_PLAN.md). A small program
 that answers a browser over WebRTC with
 [libdatachannel](https://github.com/paullouisageneau/libdatachannel), and the
-tests that go with it. The LivePlay server doesn't use any of this yet.
+tests that go with it. The server's own WebRTC side is
+[`webrtc_host.cpp`](../../src/net/webrtc_host.cpp), tested by
+`webrtc_host_test.cpp` and `e2e/webrtc-e2e.mjs`.
 
 ## Run it
 

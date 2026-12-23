@@ -16,6 +16,8 @@
 #endif
 
 #include "liveplay/net/control_server.hpp"
+#include "liveplay/net/webrtc_host.hpp"
+#include "liveplay/core/internet_access.hpp"
 #include "liveplay/core/peer_policy.hpp"
 #include "liveplay/core/remote_access.hpp"
 #include "liveplay/logger.hpp"
@@ -139,6 +141,10 @@ public:
         : address_(std::move(address)), io_(std::move(io)) { userdata(nullptr); }
 
     void send_text(std::string msg) override { io_.send(std::move(msg)); }
+    void send_meters(const std::string& msg) {
+        if (io_.send_meters) io_.send_meters(msg);
+        else                 io_.send(msg);
+    }
     void close(const std::string& reason, std::uint16_t) override { io_.close(reason); }
     std::string get_remote_ip() override { return address_; }
     std::string get_subprotocol() const override { return {}; }
@@ -317,6 +323,9 @@ struct ControlServer::Impl {
     std::shared_mutex peer_gate;
     std::mutex        peers_mutex;
     std::uint64_t     next_peer_socket = 1;
+    // Remote access over the internet: on or off, and what connects them.
+    core::InternetAccess        internet;
+    std::unique_ptr<WebRtcHost> webrtc;
     std::unordered_map<std::uint64_t, std::shared_ptr<PeerConnection>> peers;
 
     // Monotonic, never reused within a process run, so a session id in a log
@@ -1049,6 +1058,9 @@ static AuthGuard::Access access_for(std::string_view path) {
     // path is covered while authentication IS on, and so nobody later reads the
     // absence of an entry as an oversight.
     if (path == "/api/auth/required")       return AuthGuard::Access::Admin;
+    // Remote access over the internet. Everybody who may sign in may see the
+    // join code; only an administrator turns it on or replaces it.
+    if (path == "/api/internet")            return AuthGuard::Access::Admin;
     // The machine's own configuration (P3): the port it binds, how wide the
     // master bus is, where the filesystem API may reach, which origins may call
     // in. Squarely the Server tier, and the last two are security policy — an
@@ -1115,6 +1127,9 @@ static bool api_token_forbidden(std::string_view path) {
     // A face. A token has none, and changing the picture of whoever issued it
     // is not something a Companion button should be able to do.
     if (path == "/api/auth/me/avatar")   return true;
+
+    // The join code is for people. Nobody could tell who a token passed it to.
+    if (path.rfind("/api/internet", 0) == 0) return true;
 
     // 3 — the account file itself. A token is never an administrator, so the
     // admin gate refuses these already; they are named here as well because
@@ -1333,6 +1348,20 @@ ControlServer::ControlServer(audio::AudioEngine& engine,
     auto& guard = impl_->app.get_middleware<AuthGuard>();
     guard.remote        = &impl_->remote;
     guard.machine_names = impl_->machine_names;
+    impl_->internet.set_path(cfg_.internet_access_file.empty()
+                                 ? std::filesystem::path{}
+                                 : util::utf8_to_path(cfg_.internet_access_file));
+    if (!impl_->internet.load())
+        Logger::warn("Internet access: internet-access.json could not be used; access is off. "
+                     "Turning it on again makes a new code");
+    if (!cfg_.matchmaker_url.empty() && !valid_matchmaker_url(cfg_.matchmaker_url)) {
+        Logger::error("Internet access: the matchmaker has to be a wss:// address, not '{}'",
+                      cfg_.matchmaker_url);
+        cfg_.matchmaker_url.clear();
+    }
+    impl_->webrtc = std::make_unique<WebRtcHost>(
+        *this, impl_->internet, [this] { return users_.auth_required(); },
+        WebRtcHostConfig{cfg_.matchmaker_url, cfg_.stun_url});
     if (impl_->remote.enabled())
         Logger::info("Phone remote is ON: browsers on the network can sign in and run the show{}",
                      cfg_.web_root.empty() ? " (no --web-root, so no UI is served)" : "");
@@ -1398,12 +1427,14 @@ bool ControlServer::start() {
 
     impl_->broadcast_thread = std::thread([this] { broadcast_loop(); });
     impl_->waveform_thread  = std::thread([this] { waveform_worker(); });
+    impl_->webrtc->start();
     Logger::success("Control server listening on {}:{}", cfg_.bind_address, cfg_.port);
     return true;
 }
 
 void ControlServer::stop() {
     if (!running_.exchange(false)) return;
+    impl_->webrtc->stop();
     impl_->app.stop();
     {
         std::lock_guard lock{impl_->waveform_q_mutex};
@@ -1721,10 +1752,16 @@ void ControlServer::broadcast_loop() {
                     if (session.meter_accum < tick_hz) send_meters = false;
                     else                               session.meter_accum -= tick_hz;
                 }
-                if (send_meters) c->send_text(serialized);
+                // Over the internet they take a way of their own, so a burst of
+                // them can't delay anything that matters.
+                const auto send_sample = [&](const std::string& frame) {
+                    if (session.peer) static_cast<PeerConnection*>(c)->send_meters(frame);
+                    else              c->send_text(frame);
+                };
+                if (send_meters) send_sample(serialized);
                 if (send_meters && !session.analyser_bus.empty()) {
                     for (const auto& [bus, frame] : analyser_frames)
-                        if (bus == session.analyser_bus) c->send_text(frame);
+                        if (bus == session.analyser_bus) send_sample(frame);
                 }
                 for (const auto& e : cue_state_events) c->send_text(e);
             }
@@ -2787,6 +2824,7 @@ void ControlServer::install_routes() {
                 const auto r = users_.set_auth_required(required);
                 if (r == R::NoAccounts) return json_err(409, core::UserStore::describe(r));
                 if (r != R::Ok)        return json_err(500, core::UserStore::describe(r));
+                impl_->webrtc->refresh();
 
                 Logger::warn("Authentication turned {} by '{}' from {} — "
                              "{} account(s) kept",
@@ -3045,6 +3083,84 @@ void ControlServer::install_routes() {
                              req.remote_ip_address);
             remote_changed();
             return json_ok(remote_settings_json());
+        });
+
+    // ---- Remote access over the internet ---------------------------------
+    //
+    // Neither route is on the list of what a browser on the internet may ask
+    // for (core/peer_policy.cpp), so nobody can switch it off or replace the
+    // code from out there.
+    const auto internet_json = [this] {
+        const auto access = impl_->internet.access();
+        const auto status = impl_->webrtc->status();
+        // While accounts are off everybody on the network could read this, and
+        // the code is of no use to anyone.
+        const bool show = access && users_.auth_required();
+        return json{
+            {"available",    !cfg_.matchmaker_url.empty()},
+            {"enabled",      access.has_value()},
+            {"authRequired", users_.auth_required()},
+            {"code",         show ? json(access->code) : json(nullptr)},
+            {"state",        status.state},
+            {"connections",  status.connections},
+        };
+    };
+
+    CROW_ROUTE(app, "/api/internet/status").methods(crow::HTTPMethod::Get)
+        ([internet_json](const crow::request&){ return json_ok(internet_json()); });
+
+    CROW_ROUTE(app, "/api/internet").methods(crow::HTTPMethod::Patch)
+        ([this, internet_json](const crow::request& req){
+            if (!users_.auth_required() && !request_is_this_machine(req))
+                return json_err(403, "internet access can only be changed on the computer "
+                                     "running the server");
+            json body;
+            try { body = json::parse(req.body); } catch (...) { return json_err(400, "expected JSON"); }
+            if (!body.is_object()) return json_err(400, "expected an object");
+            const auto flag = [&](const char* key) -> std::optional<bool> {
+                const auto it = body.find(key);
+                if (it == body.end()) return false;
+                if (!it->is_boolean()) return std::nullopt;
+                return it->get<bool>();
+            };
+            const auto enabled  = flag("enabled");
+            const auto new_code = flag("newCode");
+            if (!enabled)  return json_err(400, "enabled: expected a boolean");
+            if (!new_code) return json_err(400, "newCode: expected a boolean");
+            const bool off = body.contains("enabled") && !*enabled;
+            if (off && *new_code) return json_err(400, "newCode: internet access is being turned off");
+
+            // Switching off always works.
+            if (*enabled || *new_code) {
+                if (cfg_.matchmaker_url.empty())
+                    return json_err(409, "this server has no matchmaker to use (--matchmaker)");
+                if (!users_.auth_required())
+                    return json_err(409, "internet access needs accounts: set up an account first");
+            }
+            bool stored = true;
+            if (off) {
+                stored = impl_->internet.disable();
+            } else {
+                if (*enabled) stored = impl_->internet.enable();
+                if (stored && *new_code) {
+                    if (!impl_->internet.access()) return json_err(409, "internet access is off");
+                    stored = impl_->internet.replace();
+                }
+            }
+            // Before anything else, so nobody who is out can do more.
+            impl_->webrtc->refresh();
+            if (off || *enabled || *new_code) {
+                Logger::info("Internet access: {} from {}",
+                             off ? "switched OFF" : *new_code ? "new join code" : "switched ON",
+                             req.remote_ip_address);
+                broadcast_doc_patch(json{{"type", "doc_patch"}, {"op", "internet_changed"},
+                                         {"enabled", impl_->internet.access().has_value()}});
+            }
+            if (!stored)
+                return json_err(500, off ? "internet access is off now, but internet-access.json could "
+                                           "not be written: it will be on again after a restart"
+                                         : "could not write internet-access.json");
+            return json_ok(internet_json());
         });
 
     // The renderer for phones: every path that is not an API route, while
@@ -6479,6 +6595,9 @@ void ControlServer::ws_opened(crow::websocket::connection& conn,
         if (auth) {
             session.remote_browser = auth->remote_browser;
             session.peer           = auth->peer;
+            // Until it asks for something else: enough for a phone, and little
+            // enough for a mobile network.
+            if (session.peer) session.meter_hz = 10;
         }
         if (principal) {
             session.credential = std::move(auth->credential);

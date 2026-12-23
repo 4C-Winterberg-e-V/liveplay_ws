@@ -15,6 +15,13 @@ if(CMAKE_HOST_APPLE)  # APPLE is not defined until project()
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "Minimum macOS version")
     set(VCPKG_OVERLAY_TRIPLETS "${CMAKE_CURRENT_SOURCE_DIR}/triplets" CACHE STRING "")
 endif()
+# libdatachannel with certificate checks on Windows; see ports/README.md. Added
+# to whatever is set: a build folder from before has an empty entry in its cache,
+# and would quietly build the original without the checks.
+if(NOT "${CMAKE_CURRENT_SOURCE_DIR}/ports" IN_LIST VCPKG_OVERLAY_PORTS)
+    set(VCPKG_OVERLAY_PORTS "${CMAKE_CURRENT_SOURCE_DIR}/ports;${VCPKG_OVERLAY_PORTS}"
+        CACHE STRING "Our own vcpkg ports" FORCE)
+endif()
 
 # Read version from vcpkg.json to keep build version in sync with package manifest
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/vcpkg.json" VCPKG_JSON_CONTENT)
@@ -89,6 +96,8 @@ find_package(miniz CONFIG REQUIRED)
 # arrives with Crow.
 find_package(RtMidi CONFIG REQUIRED)
 find_package(httplib CONFIG REQUIRED)
+# WebRTC, for browsers on the internet, and the WebSocket to the matchmaker.
+find_package(LibDataChannel CONFIG REQUIRED)
 # libsodium — password hashing (Argon2id) and token signing for the user store.
 # Nothing here rolls its own crypto: the point of the dependency is that the
 # primitives, the constant-time comparisons and the CSPRNG all come from one
@@ -187,11 +196,13 @@ add_executable(liveplay-server
     src/core/peer_policy.cpp
     src/core/join_code.cpp
     src/core/internet_access.cpp
+    src/core/peer_protocol.cpp
     src/core/secrets.cpp
     src/core/user_prefs.cpp
     src/core/server_config.cpp
     src/core/backup_manager.cpp
     src/net/control_server.cpp
+    src/net/webrtc_host.cpp
     src/net/discovery.cpp
 
     # Milestone 4 — metadata + waveform
@@ -225,6 +236,7 @@ target_link_libraries(liveplay-server
         miniz::miniz
         RtMidi::rtmidi
         httplib::httplib
+        LibDataChannel::LibDataChannel
 )
 
 # Link libsodium under whichever target name vcpkg exposed.
@@ -360,6 +372,16 @@ if(LIVEPLAY_BUILD_TESTS)
     target_link_libraries(liveplay-peer-policy-tests PRIVATE nlohmann_json::nlohmann_json)
     add_test(NAME peer_policy COMMAND liveplay-peer-policy-tests)
 
+    # Frames on the WebRTC data channels, and which commands expire.
+    add_executable(liveplay-peer-protocol-tests
+        tests/peer_protocol_test.cpp
+        src/core/peer_protocol.cpp
+    )
+    target_include_directories(liveplay-peer-protocol-tests
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
+    )
+    add_test(NAME peer_protocol COMMAND liveplay-peer-protocol-tests)
+
     # The join code, held to the same vectors as client/app/utils/joinCode.ts,
     # and where it is kept.
     add_executable(liveplay-join-code-tests
@@ -391,14 +413,19 @@ if(LIVEPLAY_BUILD_TESTS)
     get_target_property(_peer_sources liveplay-server SOURCES)
     list(FILTER _peer_sources EXCLUDE REGEX "main\\.cpp$|tray|\\.rc$")
     get_target_property(_peer_libs liveplay-server LINK_LIBRARIES)
-    add_executable(liveplay-peer-access-tests tests/peer_access_test.cpp ${_peer_sources})
-    target_include_directories(liveplay-peer-access-tests
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
-    )
-    target_compile_definitions(liveplay-peer-access-tests PRIVATE
+    # peer_access: over ControlServer's one way in. webrtc_host: from the join
+    # code on, over real WebRTC connections. The sources are compiled once.
+    add_library(liveplay-server-for-tests OBJECT ${_peer_sources})
+    target_include_directories(liveplay-server-for-tests PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    target_compile_definitions(liveplay-server-for-tests PUBLIC
         $<TARGET_PROPERTY:liveplay-server,COMPILE_DEFINITIONS>)
-    target_link_libraries(liveplay-peer-access-tests PRIVATE ${_peer_libs})
-    add_test(NAME peer_access COMMAND liveplay-peer-access-tests)
+    target_link_libraries(liveplay-server-for-tests PUBLIC ${_peer_libs})
+    foreach(_t peer_access webrtc_host)
+        string(REPLACE "_" "-" _name "liveplay-${_t}-tests")
+        add_executable(${_name} tests/${_t}_test.cpp)
+        target_link_libraries(${_name} PRIVATE liveplay-server-for-tests)
+        add_test(NAME ${_t} COMMAND ${_name})
+    endforeach()
 
     # Mixer strip gain / fade envelope (peek vs. advance).
     # Also covers the PFL monitor taps, which is why limiter.cpp is here: it

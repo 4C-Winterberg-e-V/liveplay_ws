@@ -42,6 +42,10 @@
     {
       "name": "cpp-httplib",
       "default-features": false
+    },
+    {
+      "name": "libdatachannel",
+      "version>=": "0.24.9"
     }
   ],
   "builtin-baseline": "22d9c655dc24ad24c6cac27607005e619ce46740"

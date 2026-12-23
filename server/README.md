@@ -57,6 +57,8 @@ All current server-config fields require a restart. The settings API distinguish
 | `--fs-root` (repeatable) | `LIVEPLAY_FS_ROOTS` | No configured roots |
 | `--cors-origin` | `LIVEPLAY_CORS_ORIGIN` | `*` |
 | `--web-root` | None | None (no UI served) |
+| `--matchmaker` | None | None (no internet access) |
+| `--stun` | None | `stun:stun.cloudflare.com:3478` |
 | `--verbose`, `-v` | None | false |
 | `--lock-server-config` | `LIVEPLAY_LOCK_SERVER_CONFIG` | false |
 | `--silent` | None | false |
@@ -64,6 +66,8 @@ All current server-config fields require a restart. The settings API distinguish
 `--silent` runs the server without a console window and puts an icon in the system tray (the menu bar on macOS) instead. The icon belongs to the server, so it stays while the server runs even after the desktop app quits. Its menu shows the port and PID and has Show console, Open log folder and Stop server. On Windows, Show console brings the real console back (Hide console releases it again). On macOS and Linux it opens the live log in a terminal. On Linux the icon needs `libayatana-appindicator3` (or `libappindicator3`) and a desktop session; without them the server runs headless and logs why. The desktop app passes `--silent` when **Settings → Server → Run the server silently in the system tray** is on, or when the app itself is started with `--silent`.
 
 `--web-root` names a renderer build (`client/.output/public`) for phone remote; the desktop app passes its own. The server serves it only while phone remote is switched on (**Settings → Phone Remote**, state in `remote-access.json` in the data directory): every non-`/api` GET falls back to its `index.html`, and nothing outside the directory is served. While phone remote is on, requests whose Host is not an IP address, `localhost`, one of this machine's names or an allowed host are refused, and a browser on another device needs an account: phone remote cannot be switched on while accounts are off, and if they are switched off later such a browser gets only the renderer's files and the public routes. See the [README](../README.md#phone-remote) and the API reference's `/api/remote` routes.
+
+`--matchmaker` names the service through which browsers on the internet find this server ([matchmaker](../matchmaker/README.md)). It has to be a `wss://` address; `ws://` works only for this computer. There is no public one yet, and the join page is still missing, so this is for development only. Without it, internet access can't be turned on. State is in `internet-access.json` in the data directory. `--stun` names the server that tells this one its public address; `none` uses no such server. See the [plan](../docs/WEBRTC_REMOTE_PLAN.md) and the API reference's `/api/internet` routes.
 
 Environment root lists use `;` on Windows and `:` elsewhere. In JSON, `fsRoots` is an array. `lockServerConfig` is a launch/file setting, not an API-writable field; when enabled, it blocks configuration edits even by administrators. It does not lock every other server operation.
 

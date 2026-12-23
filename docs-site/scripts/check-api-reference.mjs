@@ -55,6 +55,9 @@ const patches = new Set();
 for (const [path, content] of sourceFiles) {
   // Discovery emits a UDP beacon, not a WebSocket frame.
   if (path === 'server/src/net/discovery.cpp') continue;
+  // Messages to the matchmaker and on WebRTC channels, not on /ws. They are
+  // described in matchmaker/README.md and peer_protocol.hpp.
+  if (path === 'server/src/net/webrtc_host.cpp') continue;
   for (const match of content.matchAll(/\{\s*"type"\s*,\s*"([^"]+)"/g)) events.add(match[1]);
   // These are the current frame-building variables; schema entry.type is HTTP metadata.
   for (const match of content.matchAll(/\b(?:payload|evt|patch)\s*\["type"\]\s*=\s*"([^"]+)"/g)) events.add(match[1]);

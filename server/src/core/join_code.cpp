@@ -50,6 +50,13 @@ std::string make_join_code() {
     return code;
 }
 
+std::string random_name() {
+    if (sodium_init() < 0) throw std::runtime_error("libsodium is not available");
+    unsigned char raw[12];
+    randombytes_buf(raw, sizeof raw);
+    return base64(raw, sizeof raw);
+}
+
 std::optional<std::string> normalize_join_code(std::string_view typed) {
     std::string code;
     for (char c : typed) {

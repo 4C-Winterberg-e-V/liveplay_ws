@@ -1,0 +1,484 @@
+// Remote access over the internet, from the join code to a running show: a
+// whole server, a stand-in for the matchmaker and a client that does what a
+// browser will do, over real WebRTC connections on this machine.
+//
+// With a real browser and the real matchmaker: tests/e2e/webrtc-e2e.mjs.
+#include "liveplay/audio/engine.hpp"
+#include "liveplay/core/join_code.hpp"
+#include "liveplay/core/output_map.hpp"
+#include "liveplay/core/peer_protocol.hpp"
+#include "liveplay/core/project_state.hpp"
+#include "liveplay/core/secrets.hpp"
+#include "liveplay/core/server_config.hpp"
+#include "liveplay/core/user_prefs.hpp"
+#include "liveplay/core/user_store.hpp"
+#include "liveplay/net/control_server.hpp"
+#include "liveplay/net/webrtc_host.hpp"
+
+#include <httplib.h>
+#include <nlohmann/json.hpp>
+#include <rtc/rtc.hpp>
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <filesystem>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <random>
+#include <string>
+#include <thread>
+#include <vector>
+
+using namespace liveplay;
+using nlohmann::json;
+using net::ControlServer;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+
+static int failures = 0;
+static void check(const std::string& name, bool ok, const std::string& detail = "") {
+    std::printf("%s  %s%s%s\n", ok ? "PASS" : "FAIL", name.c_str(),
+                ok || detail.empty() ? "" : "   got ", ok ? "" : detail.c_str());
+    std::fflush(stdout);
+    if (!ok) ++failures;
+}
+template <typename F>
+static bool wait_for(F&& done, std::chrono::milliseconds limit = 10s) {
+    const auto until = Clock::now() + limit;
+    while (Clock::now() < until) {
+        if (done()) return true;
+        std::this_thread::sleep_for(5ms);
+    }
+    return done();
+}
+static rtc::binary to_binary(const std::string& s) {
+    const auto* p = reinterpret_cast<const std::byte*>(s.data());
+    return {p, p + s.size()};
+}
+
+// What matchmaker/ does, as far as the server can tell.
+class Matchmaker {
+public:
+    Matchmaker() {
+        rtc::WebSocketServer::Configuration c;
+        c.port        = 0;
+        c.bindAddress = "127.0.0.1";
+        server_ = std::make_unique<rtc::WebSocketServer>(c);
+        server_->onClient([this](std::shared_ptr<rtc::WebSocket> ws) {
+            const std::weak_ptr<rtc::WebSocket> weak = ws;
+            ws->onMessage([](rtc::binary) {}, [this, weak](std::string text) {
+                const auto w = weak.lock();
+                if (!w) return;
+                if (text == "ping") { w->send(std::string{"pong"}); return; }
+                const auto j = json::parse(text);
+                std::lock_guard lock{mutex_};
+                if (j["type"] == "host") {
+                    host_  = w;
+                    path_  = w->path().value_or("");
+                    token_ = j["token"];
+                    ++hosts_;
+                    w->send(std::string{R"({"type":"ready"})"});
+                } else if (j["type"] == "answer") {
+                    answers_[j["guest"]] = j["box"];
+                }
+            });
+            std::lock_guard lock{mutex_};
+            sockets_.push_back(std::move(ws));
+        });
+    }
+    ~Matchmaker() {
+        server_->stop();
+        for (auto& s : sockets_) { s->resetCallbacks(); s->close(); }
+    }
+    std::string url() const { return "ws://127.0.0.1:" + std::to_string(server_->port()); }
+    std::string path()  { std::lock_guard l{mutex_}; return path_; }
+    std::string token() { std::lock_guard l{mutex_}; return token_; }
+    int         hosts() { std::lock_guard l{mutex_}; return hosts_; }
+    void drop() {
+        std::shared_ptr<rtc::WebSocket> h;
+        { std::lock_guard l{mutex_}; h = host_; }
+        if (h) h->close();
+    }
+    std::optional<std::string> pass_on(const std::string& guest, const std::string& session,
+                                       const std::string& box, std::chrono::milliseconds limit) {
+        {
+            std::lock_guard l{mutex_};
+            if (!host_ || !host_->isOpen()) return std::nullopt;
+            host_->send(json{{"type", "offer"}, {"guest", guest}, {"session", session},
+                             {"box", box}}.dump());
+        }
+        std::optional<std::string> answer;
+        wait_for([&] {
+            std::lock_guard l{mutex_};
+            if (const auto it = answers_.find(guest); it != answers_.end()) answer = it->second;
+            return answer.has_value();
+        }, limit);
+        return answer;
+    }
+
+private:
+    std::unique_ptr<rtc::WebSocketServer>        server_;
+    std::mutex                                   mutex_;
+    std::vector<std::shared_ptr<rtc::WebSocket>> sockets_;
+    std::shared_ptr<rtc::WebSocket>              host_;
+    std::string                                  path_, token_;
+    std::map<std::string, std::string>           answers_;
+    int                                          hosts_ = 0;
+};
+
+// What the join page will do.
+class Browser {
+public:
+    struct Answer { int status = 0; std::string type, body; json j() const { return json::parse(body, nullptr, false); } };
+
+    ~Browser() { leave(); }
+    void leave() {
+        if (!pc_) return;
+        pc_->resetCallbacks();
+        for (auto& c : {live_, rest_, meters_}) if (c) c->resetCallbacks();
+        pc_->close();
+        pc_.reset();
+    }
+
+    // "connected", or what came instead.
+    std::string join(Matchmaker& mm, const std::string& code, std::chrono::milliseconds limit = 10s) {
+        const auto secret = core::JoinSecret::derive(code);
+        if (!secret) return "not a code";
+        pc_ = std::make_shared<rtc::PeerConnection>();
+        std::atomic<bool> gathered{false};
+        pc_->onGatheringStateChange([&](rtc::PeerConnection::GatheringState s) {
+            if (s == rtc::PeerConnection::GatheringState::Complete) gathered = true;
+        });
+        live_ = pc_->createDataChannel("live");
+        rest_ = pc_->createDataChannel("rest");
+        rtc::DataChannelInit loose;
+        loose.reliability.unordered      = true;
+        loose.reliability.maxRetransmits = 0;
+        meters_ = pc_->createDataChannel("meters", loose);
+        live_->onMessage([this](rtc::binary b) { on_live(b); }, [](std::string) {});
+        rest_->onMessage([this](rtc::binary b) { on_rest(b); }, [](std::string) {});
+        meters_->onMessage([this](rtc::binary) { ++meters; }, [](std::string) {});
+        live_->onClosed([this] { closed = true; });
+        if (!wait_for([&] { return gathered.load(); })) return "no offer";
+        const std::string guest = core::random_name(), session = core::random_name();
+        const auto box = secret->seal(core::JoinSecret::Kind::Offer, session,
+            json{{"type", "offer"}, {"sdp", std::string(*pc_->localDescription())}}.dump());
+        pc_->onGatheringStateChange(nullptr);
+        const auto sealed = mm.pass_on(guest, session, box, limit);
+        if (!sealed) return "no answer";
+        const auto plain = secret->open(core::JoinSecret::Kind::Answer, session, *sealed);
+        if (!plain) return "an answer that doesn't open";
+        const auto j = json::parse(*plain);
+        if (j["type"] != "answer") return j["type"];
+        pc_->setRemoteDescription(rtc::Description(j["sdp"].get<std::string>(), "answer"));
+        return wait_for([&] { return live_->isOpen() && rest_->isOpen() && meters_->isOpen(); })
+                   ? "connected" : "no connection";
+    }
+
+    // The server's clock, as far as it is known here.
+    std::int64_t now() {
+        std::lock_guard l{mutex_};
+        return clock_ + std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - clock_at_).count();
+    }
+    bool has_clock() { std::lock_guard l{mutex_}; return clock_ != 0; }
+
+    std::uint32_t ask(const std::string& method, const std::string& url, const std::string& body = "",
+                      std::optional<std::int64_t> at = std::nullopt) {
+        const auto id = next_++;
+        json rest{{"token", token}, {"url", url}};
+        if (at) rest["at"] = *at;
+        const std::string message = R"({"method":")" + method + R"(",)" + rest.dump().substr(1) + "\n" + body;
+        send(rest_, id, message);
+        return id;
+    }
+    Answer wait(std::uint32_t id) {
+        Answer a;
+        wait_for([&] {
+            std::lock_guard l{mutex_};
+            const auto it = answers_.find(id);
+            if (it == answers_.end()) return false;
+            a = it->second;
+            return true;
+        });
+        return a;
+    }
+    Answer call(const std::string& method, const std::string& url, const std::string& body = "") {
+        return wait(ask(method, url, body, now()));
+    }
+    Answer login(const std::string& name, const std::string& password) {
+        const auto a = call("POST", "/api/auth/login", json{{"name", name}, {"password", password}}.dump());
+        if (a.status == 200) token = a.j().value("token", "");
+        return a;
+    }
+    void say(const json& j) { send(live_, next_++, j.dump()); }
+    bool heard(const std::string& part) {
+        std::lock_guard l{mutex_};
+        for (const auto& t : said_) if (t.find(part) != std::string::npos) return true;
+        return false;
+    }
+    bool open_live() {
+        say({{"type", "rtc_open"}, {"token", token}});
+        return wait_for([&] { return heard("rtc_opened"); });
+    }
+    void raw(const std::string& frame, bool text = false) {
+        if (text) live_->send(frame);
+        else      live_->send(to_binary(frame));
+    }
+
+    std::string       token;
+    std::atomic<int>  meters{0};
+    std::atomic<bool> closed{false};
+
+private:
+    static void send(const std::shared_ptr<rtc::DataChannel>& dc, std::uint32_t id, const std::string& m) {
+        std::size_t at = 0;
+        do {
+            const auto n = std::min(core::kPeerFramePayload, m.size() - at);
+            dc->send(to_binary(core::make_peer_frame(id, at + n < m.size(), m.substr(at, n))));
+            at += n;
+        } while (at < m.size());
+    }
+    void on_live(const rtc::binary& b) {
+        auto m = live_in_.push({reinterpret_cast<const char*>(b.data()), b.size()});
+        if (!m) return;
+        std::lock_guard l{mutex_};
+        const auto j = json::parse(m->data, nullptr, false);
+        if (j.value("type", "") == "rtc_clock") {
+            clock_    = j["now"];
+            clock_at_ = Clock::now();
+        } else {
+            said_.push_back(std::move(m->data));
+        }
+    }
+    void on_rest(const rtc::binary& b) {
+        auto m = rest_in_.push({reinterpret_cast<const char*>(b.data()), b.size()});
+        if (!m) return;
+        const auto line = m->data.find('\n');
+        const auto head = json::parse(m->data.substr(0, line));
+        std::lock_guard l{mutex_};
+        answers_[m->id] = {head["status"], head["type"], m->data.substr(line + 1)};
+    }
+
+    std::shared_ptr<rtc::PeerConnection> pc_;
+    std::shared_ptr<rtc::DataChannel>    live_, rest_, meters_;
+    core::PeerFrameReader                live_in_, rest_in_;
+    std::atomic<std::uint32_t>           next_{1};
+    std::mutex                           mutex_;
+    std::vector<std::string>             said_;
+    std::map<std::uint32_t, Answer>      answers_;
+    std::int64_t                         clock_ = 0;
+    Clock::time_point                    clock_at_{};
+};
+
+static void run(const std::filesystem::path& dir) {
+    namespace fs = std::filesystem;
+    core::secrets::set_key_path(dir / "secret.key");
+    // Not started: nothing here needs sound, and a CI machine has none.
+    audio::AudioEngine engine{audio::EngineConfig{}};
+    core::OutputMap    outputs;  outputs.set_path(dir / "outputs.json");
+    core::UserStore    users;    users.set_path(dir / "users.json"); users.load();
+    core::UserPrefs    prefs;    prefs.set_dir(dir / "prefs");
+    core::ServerConfig config;   config.set_path(dir / "liveplay.json");
+    core::ProjectState state{engine, outputs};
+    Matchmaker mm;
+
+    net::ControlServerConfig cfg;
+    cfg.bind_address         = "127.0.0.1";
+    cfg.port                 = static_cast<std::uint16_t>(20000 + std::random_device{}() % 20000);
+    cfg.internet_access_file = (dir / "internet-access.json").string();
+    cfg.matchmaker_url       = mm.url();   // and no STUN: nothing leaves this machine
+    ControlServer server{engine, state, outputs, users, prefs, config, cfg};
+    server.start();
+
+    // The desk, over HTTP.
+    httplib::Client desk{"127.0.0.1", cfg.port};
+    check("the server comes up", wait_for([&] { return bool(desk.Get("/api/health")); }));
+    const auto patch = [&](const json& body) {
+        const auto r = desk.Patch("/api/internet", body.dump(), "application/json");
+        return r ? r->status : 0;
+    };
+    const auto status = [&] {
+        const auto r = desk.Get("/api/internet/status");
+        return r ? json::parse(r->body, nullptr, false) : json{};
+    };
+    const auto state_is = [&](const char* want) {
+        return wait_for([&] { return status().value("state", "") == want; });
+    };
+    const auto sign_desk_in = [&](const char* name, const char* password) {
+        const auto r = desk.Post("/api/auth/login", json{{"name", name}, {"password", password}}.dump(),
+                                 "application/json");
+        desk.set_bearer_token_auth(json::parse(r->body).value("token", ""));
+    };
+
+    std::puts("-- turning it on");
+    check("off at first", status()["enabled"] == false && status()["state"] == "off");
+    check("needs accounts", patch({{"enabled", true}}) == 409);
+    check("the matchmaker knows nothing of us", mm.hosts() == 0);
+    users.add_user("boss", "password1", core::UserRole::Admin);
+    users.add_user("op", "password2", core::UserRole::Operator);
+    check("not for strangers", desk.Get("/api/internet/status")->status == 401);
+    sign_desk_in("op", "password2");
+    check("an operator can't turn it on", patch({{"enabled", true}}) == 403);
+    sign_desk_in("boss", "password1");
+    check("bad values", patch({{"enabled", "yes"}}) == 400 && patch({{"newCode", 1}}) == 400);
+    check("no new code while off", patch({{"newCode", true}}) == 409);
+    check("an administrator can", patch({{"enabled", true}}) == 200);
+    check("ready", state_is("ready"), status().dump());
+    const std::string code = status()["code"].is_string() ? status()["code"].get<std::string>() : "";
+    check("there is a code", core::normalize_join_code(code).has_value());
+    check("the matchmaker gets the room and not the code",
+          mm.path() == "/v1/rooms/" + core::JoinSecret::derive(code)->room() + "/host" &&
+          mm.token().size() == 43);
+    sign_desk_in("op", "password2");
+    check("an operator sees the code", status()["code"] == code);
+    sign_desk_in("boss", "password1");
+
+    std::puts("-- joining");
+    {
+        Browser b;
+        check("with another code: no answer", b.join(mm, "0000-0000-0000", 1500ms) == "no answer");
+    }
+    Browser b;
+    const auto joined = b.join(mm, code);
+    check("with the code", joined == "connected", joined);
+    if (joined != "connected") return;
+    check("told the time", wait_for([&] { return b.has_clock(); }));
+    check("not signed in: no show", b.call("GET", "/api/project").status == 401);
+    b.say({{"type", "stop_all"}});
+    check("not signed in: no commands", wait_for([&] { return b.heard(R"("status":401)"); }));
+    check("a wrong password", b.login("op", "nope").status == 401);
+    check("signs in", b.login("op", "password2").status == 200 && !b.token.empty());
+    check("goes live", b.open_live());
+    check("counted", status()["connections"] == 1);
+    check("sees the show", b.call("GET", "/api/project").status == 200);
+    check("gets the state", wait_for([&] { return b.heard("playback_snapshot"); }));
+    b.meters = 0;
+    std::this_thread::sleep_for(2s);
+    check("levels, about ten a second", b.meters >= 10 && b.meters <= 30, std::to_string(b.meters.load()));
+    check("and not among the commands", !b.heard(R"("type":"meters")"));
+    b.say({{"type", "set_show_mode"}, {"enabled", true}});
+    check("a command works, and the change comes back",
+          wait_for([&] { return b.heard("show_mode_changed") && state.show_mode(); }));
+    check("files stay closed", b.call("GET", "/api/fs/list").status == 403);
+    check("the code can't be seen from out there", b.call("GET", "/api/internet/status").status == 403);
+
+    std::puts("-- no late GO");
+    // 404 or 409 is GO's own answer: nothing is armed. It was carried out.
+    const auto go = b.call("POST", "/api/transport/go").status;
+    check("in time", go != 408 && go != 400 && go != 403, std::to_string(go));
+    check("too late", b.wait(b.ask("POST", "/api/transport/go", "", b.now() - 2500)).status == 408);
+    check("without a time", b.wait(b.ask("POST", "/api/transport/go")).status == 400);
+    check("Stop always works", b.wait(b.ask("POST", "/api/transport/stop_all", "", b.now() - 60000)).status == 200);
+    b.say({{"type", "go"}, {"at", b.now() - 2500}});
+    check("too late, on the live channel", wait_for([&] { return b.heard(R"("late":true)"); }));
+
+    std::puts("-- what doesn't belong");
+    {
+        Browser x, y;
+        check("connected", x.join(mm, code) == "connected" && y.join(mm, code) == "connected");
+        x.raw("\7\0\0\0\0", false);
+        check("a broken frame ends the connection", wait_for([&] { return x.closed.load(); }));
+        y.raw("text", true);
+        check("so does text", wait_for([&] { return y.closed.load(); }));
+        check("nobody else's", !b.closed && b.call("GET", "/api/health").status == 200);
+    }
+
+    std::puts("-- how many");
+    {
+        std::vector<std::unique_ptr<Browser>> many;
+        std::string last;
+        wait_for([&] { return status()["connections"] == 1; });
+        std::this_thread::sleep_for(500ms);   // the two above are gone for good
+        for (int i = 0; i < 9; ++i) {
+            many.push_back(std::make_unique<Browser>());
+            last = many.back()->join(mm, code);
+            if (last != "connected") break;
+        }
+        check("eight may be signing in, the ninth is told", many.size() == 9 && last == "busy",
+              std::to_string(many.size()) + " " + last);
+        many.clear();
+        check("free again afterwards", wait_for([&] {
+            Browser x;
+            return x.join(mm, code) == "connected";
+        }, 15s));
+    }
+
+    std::puts("-- the matchmaker goes away");
+    const int before = mm.hosts();
+    mm.drop();
+    check("who is connected stays", b.call("GET", "/api/health").status == 200);
+    check("we go back to it", wait_for([&] { return mm.hosts() > before; }) && state_is("ready"));
+
+    std::puts("-- a new code");
+    const auto t0 = Clock::now();
+    check("made", patch({{"newCode", true}}) == 200);
+    b.say({{"type", "set_show_mode"}, {"enabled", false}});
+    check("ends every connection", wait_for([&] { return b.closed.load(); }));
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    check("at once", took < 2000, std::to_string(took) + " ms");
+    check("with a word", b.heard("rtc_closed"));
+    check("and nothing more is carried out", state.show_mode());
+    check("ready", state_is("ready"));
+    const std::string second = status()["code"];
+    check("it is another one", second != code);
+    {
+        Browser x;
+        check("the old one is worth nothing", x.join(mm, code, 1500ms) == "no answer");
+        Browser y;
+        check("the new one works", y.join(mm, second) == "connected");
+        y.login("op", "password2");
+        check("live", y.open_live());
+        users.set_auth_required(false);
+        check("accounts off ends it", wait_for([&] { return y.closed.load(); }));
+        check("and closes the room", state_is("needs_accounts") && status()["code"].is_null());
+        users.set_auth_required(true);
+        check("accounts on: back", state_is("ready") && status()["code"] == second);
+    }
+    {
+        Browser x;
+        check("connected", x.join(mm, second) == "connected");
+        x.login("op", "password2");
+        check("live", x.open_live());
+        check("signed out everywhere", x.call("POST", "/api/auth/logout_all").status == 200);
+        check("ends it", wait_for([&] { return x.closed.load(); }));
+    }
+    {
+        Browser x;
+        check("connected", x.join(mm, second) == "connected");
+        check("off", patch({{"enabled", false}}) == 200);
+        check("ends it, signed in or not", wait_for([&] { return x.closed.load(); }));
+        check("off is off", status()["state"] == "off" && status()["code"].is_null());
+    }
+
+    std::puts("-- stopping");
+    check("on again", patch({{"enabled", true}}) == 200 && state_is("ready"));
+    Browser last;
+    check("connected", last.join(mm, status()["code"]) == "connected");
+    last.login("op", "password2");
+    check("live", last.open_live());
+    const auto t1 = Clock::now();
+    server.stop();
+    check("doesn't take long", Clock::now() - t1 < 5s);
+    check("the browser is told", wait_for([&] { return last.closed.load(); }) && last.heard("rtc_closed"));
+}
+
+int main() {
+    namespace fs = std::filesystem;
+    check("wss is fine", net::valid_matchmaker_url("wss://m.example"));
+    for (const char* bad : {"", "wss://", "ws://m.example", "https://m.example", "ws://127.0.0.1.evil.example",
+                            "ws://localhost@evil.example"})
+        check(std::string{"not a matchmaker: "} + bad, !net::valid_matchmaker_url(bad));
+
+    const fs::path dir = fs::temp_directory_path() /
+        ("lp-webrtc-host-" + std::to_string(std::random_device{}()));
+    fs::create_directories(dir);
+    run(dir);
+    rtc::Cleanup().wait_for(5s);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    std::printf("\n%s (%d failure%s)\n", failures ? "FAILED" : "OK", failures, failures == 1 ? "" : "s");
+    return failures ? 1 : 0;
+}

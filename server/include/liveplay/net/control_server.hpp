@@ -163,6 +163,13 @@ struct ControlServerConfig {
     // without one still pairs devices but serves no UI.
     std::string remote_access_file;
     std::string web_root;
+
+    // Remote access over the internet (net/webrtc_host.hpp): where its state
+    // lives (empty = in memory only), and the matchmaker and STUN server to
+    // use. Without a matchmaker it can't be turned on.
+    std::string internet_access_file;
+    std::string matchmaker_url;
+    std::string stun_url;
 };
 
 class ControlServer {
@@ -208,6 +215,8 @@ public:
     struct PeerSocket {
         std::function<void(std::string text)>          send;
         std::function<void(const std::string& reason)> close;
+        // Levels and spectrum, which may be dropped. Unset: `send` gets them.
+        std::function<void(const std::string& text)>   send_meters = {};
     };
     struct PeerSocketResult {
         int           status = 0;   // 200, or the HTTP status /ws would refuse with

@@ -1,8 +1,8 @@
 # vcpkg overlay ports
 
-These take precedence over vcpkg's own ports. So far only the WebRTC probe uses
-them (`VCPKG_OVERLAY_PORTS` in [its `CMakeLists.txt`](../tests/webrtc/CMakeLists.txt));
-the server itself does not.
+These take precedence over vcpkg's own ports (`VCPKG_OVERLAY_PORTS` in the
+server's [`CMakeLists.txt`](../CMakeLists.txt) and the
+[WebRTC probe's](../tests/webrtc/CMakeLists.txt)).
 
 | Port | Why |
 |---|---|

@@ -34,6 +34,9 @@ std::string make_join_code();
 // be a code.
 std::optional<std::string> normalize_join_code(std::string_view typed);
 
+// A random name nobody can guess: 16 letters, digits, '-' or '_'.
+std::string random_name();
+
 class JoinSecret {
 public:
     // Offers come from the browser, answers from this server. Each has its own
