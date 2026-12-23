@@ -1445,12 +1445,13 @@ void ControlServer::stop() {
     if (impl_->waveform_thread.joinable())  impl_->waveform_thread.join();
     if (impl_->app_thread.joinable())       impl_->app_thread.join();
     // Browsers on the internet. running_ is false, so taking the gate waits for
-    // the calls still running and no more come in.
+    // the calls still running and no more come in. It is held to the end: once
+    // peer_socket_closed() has returned, the other side's functions may be gone.
     {
+        std::unique_lock gate{impl_->peer_gate};
         decltype(impl_->peers) peers;
         {
-            std::unique_lock gate{impl_->peer_gate};
-            std::lock_guard  lock{impl_->peers_mutex};
+            std::lock_guard lock{impl_->peers_mutex};
             peers.swap(impl_->peers);
         }
         {

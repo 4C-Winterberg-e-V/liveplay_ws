@@ -211,7 +211,8 @@ public:
     // blocking, and no call back into this class. They can already be called
     // before open_peer_socket() has returned. close() asks for the end;
     // the caller answers with peer_socket_closed(), also after an end of its
-    // own. After stop() no more is needed.
+    // own. Once that has returned, neither function is called again. After
+    // stop() no more is needed.
     struct PeerSocket {
         std::function<void(std::string text)>          send;
         std::function<void(const std::string& reason)> close;

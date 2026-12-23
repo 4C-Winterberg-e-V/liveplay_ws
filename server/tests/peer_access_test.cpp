@@ -247,7 +247,24 @@ int main() {
                 }
             });
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        // Said goodbye while the server closes everything: not called afterwards.
+        std::atomic<bool> closing{false}, gone{false}, late{false};
+        const auto slow = server.open_peer_socket("p5", op, {
+            [](std::string) {},
+            [&](const std::string&) {
+                closing = true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                if (gone) late = true;
+            }});
+        check("connected", slow.status == 200);
+        std::thread leaving{[&] {
+            wait_for([&] { return closing.load(); });
+            server.peer_socket_closed(slow.socket, "gone");
+            gone = true;
+        }};
         server.stop();
+        leaving.join();
+        check("not called after the goodbye", !late);
         check("the connection is closed", d.closed() == 1);
         status("no request any more", call("GET", "/api/project", op), 503);
         done = true;
