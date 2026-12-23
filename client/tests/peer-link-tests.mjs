@@ -300,6 +300,9 @@ for (const [m, p, want] of [['GET', '/api/project', true], ['PATCH', '/api/proje
   eq(P.peerItemPatch(cue, { ...cue, events: [{}], color: '#000' }), { patch: { color: '#000' }, refused: true }, 'nor its events');
   eq(P.peerItemPatch({ ...cue, children: [1] }, { ...cue, children: undefined }), { patch: null, refused: false }, 'a group\'s contents are not its own');
   eq(P.peerItemPatch(cue, { uuid: 'u' }).patch, null, 'a field that is gone is not sent as null');
+  const cpp = fs.readFileSync(path.join(here, '..', '..', 'server', 'src', 'core', 'peer_policy.cpp'), 'utf8');
+  const allowed = [...cpp.split('bool cue_edit(')[1].split('return')[0].matchAll(/\{"(\w+)", \w+\}/g)].map(m => m[1]);
+  eq(allowed.sort(), [...P.SENT].sort(), 'the server allows exactly the fields that are sent');
 }
 
 fresh();

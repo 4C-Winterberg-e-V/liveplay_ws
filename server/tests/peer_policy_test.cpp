@@ -26,8 +26,18 @@ int main() {
     check("a line break in an id", !valid_peer_id("a\nb"));
     check("address", peer_address("7") == "webrtc:7" && is_peer_address("webrtc:7"));
     check("IP addresses are not peers", !is_peer_address("127.0.0.1") && !is_peer_address("::1") && !is_peer_address(""));
-    check("sign-ins of all peers count together", login_throttle_key("webrtc:1") == login_throttle_key("webrtc:2"));
-    check("sign-ins by address stay apart", login_throttle_key("10.0.0.1") != login_throttle_key("10.0.0.2"));
+    check("sign-ins of all peers to one account count together",
+          login_throttle_key("webrtc:1", "Op") == login_throttle_key("webrtc:2", " op\t"));
+    check("to another they don't", login_throttle_key("webrtc:1", "op") != login_throttle_key("webrtc:1", "ann"));
+    check("sign-ins by address stay apart", login_throttle_key("10.0.0.1", "op") != login_throttle_key("10.0.0.2", "op"));
+    check("whatever the account", login_throttle_key("10.0.0.1", "op") == login_throttle_key("10.0.0.1", "ann"));
+
+    std::puts("-- how deep");
+    check("a show is not", !nested_deeper_than(R"({"a":[{"b":[[1]]}]})", 5));
+    check("this is", nested_deeper_than(R"({"a":[{"b":[[1]]}]})", 4));
+    check("side by side is not", !nested_deeper_than("[[],[],[],[]]", 2));
+    check("nor is text", !nested_deeper_than(R"(["[[[[\"[[[["])", 1));
+    check("400000 levels", nested_deeper_than(std::string(400000, '['), kPeerJsonLevels));
 
     std::puts("-- running the show");
     allowed("POST", "/api/auth/login", "{}");
@@ -71,6 +81,20 @@ int main() {
     refused("PATCH", "/api/buses/main", R"({"output":"HDMI"})");
     refused("PATCH", "/api/project/items/abc", "not json");
     refused("PATCH", "/api/project/items/abc", R"([{"mediaPath":"x"}])");
+
+    std::puts("-- a cue's fields have their types");
+    allowed("PATCH", "/api/project/items/abc", R"({"displayName":"A","inPoint":0,"outPoint":1.5,"ltcEnabled":true})");
+    allowed("PATCH", "/api/project/items/abc", R"({"endBehavior":{"action":"goto-index","targetIndex":[1,2]}})");
+    allowed("PATCH", "/api/project/items/abc", R"({"duckingBehavior":{"mode":"duck-others","duckLevel":0.2}})");
+    allowed("PATCH", "/api/project/items/abc", R"({"volumeAutomation":{"enabled":true,"points":[{"t":1,"db":-3}]}})");
+    refused("PATCH", "/api/project/items/abc", R"({"type":5})");
+    refused("PATCH", "/api/project/items/abc", R"({"type":"group"})");
+    refused("PATCH", "/api/project/items/abc", R"({"displayName":5})");
+    refused("PATCH", "/api/project/items/abc", R"({"outPoint":null})");
+    refused("PATCH", "/api/project/items/abc", R"({"endBehavior":{"action":5}})");
+    refused("PATCH", "/api/project/items/abc", R"({"endBehavior":{"action":"goto-index","targetIndex":["a"]}})");
+    refused("PATCH", "/api/project/items/abc", R"({"volumeAutomation":{"points":[5]}})");
+    refused("PATCH", "/api/project/items/abc", R"({"somethingNew":1})");
 
     std::puts("-- odd requests");
     refused("OPTIONS", "/api/project");

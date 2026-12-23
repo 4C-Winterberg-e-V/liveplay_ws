@@ -622,8 +622,8 @@ constexpr int  kLoginBlockSeconds        = 30;
 constexpr std::size_t kLoginAttemptsMax  = 4096;
 
 // Seconds this address must wait, or 0 if it may try now.
-int login_block_remaining(const std::string& address) {
-    const std::string ip = core::login_throttle_key(address);
+int login_block_remaining(const std::string& address, const std::string& account) {
+    const std::string ip = core::login_throttle_key(address, account);
     std::lock_guard lock{g_login_mutex};
     const auto it = g_login_attempts.find(ip);
     if (it == g_login_attempts.end()) return 0;
@@ -633,8 +633,8 @@ int login_block_remaining(const std::string& address) {
         it->second.blocked_until - now).count()) + 1;
 }
 
-void login_note_failure(const std::string& address) {
-    const std::string ip = core::login_throttle_key(address);
+void login_note_failure(const std::string& address, const std::string& account) {
+    const std::string ip = core::login_throttle_key(address, account);
     std::lock_guard lock{g_login_mutex};
     if (g_login_attempts.size() >= kLoginAttemptsMax) g_login_attempts.clear();
     auto& a = g_login_attempts[ip];
@@ -645,8 +645,8 @@ void login_note_failure(const std::string& address) {
     }
 }
 
-void login_note_success(const std::string& address) {
-    const std::string ip = core::login_throttle_key(address);
+void login_note_success(const std::string& address, const std::string& account) {
+    const std::string ip = core::login_throttle_key(address, account);
     std::lock_guard lock{g_login_mutex};
     g_login_attempts.erase(ip);
 }
@@ -2802,7 +2802,7 @@ void ControlServer::install_routes() {
                     return json_err(400, "an administrator's name and password "
                                          "are required to change this");
 
-                if (const int wait = login_block_remaining(req.remote_ip_address); wait > 0) {
+                if (const int wait = login_block_remaining(req.remote_ip_address, name); wait > 0) {
                     auto r = json_err(429, "too many failed attempts — wait and try again");
                     r.add_header("Retry-After", std::to_string(wait));
                     return r;
@@ -2810,7 +2810,7 @@ void ControlServer::install_routes() {
 
                 const auto principal = users_.authenticate(name, pass);
                 if (!principal) {
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(req.remote_ip_address, name);
                     Logger::warn("Auth posture change refused for '{}' from {} "
                                  "(bad credentials)", name, req.remote_ip_address);
                     return json_err(401, "incorrect user name or password");
@@ -2818,12 +2818,12 @@ void ControlServer::install_routes() {
                 if (!principal->is_admin()) {
                     // Counted as a failure as well: the throttle exists to slow
                     // guessing, and an operator account is still a valid guess.
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(req.remote_ip_address, name);
                     Logger::warn("Auth posture change refused for '{}' from {} "
                                  "(not an administrator)", name, req.remote_ip_address);
                     return json_err(403, "only an administrator can turn login on or off");
                 }
-                login_note_success(req.remote_ip_address);
+                login_note_success(req.remote_ip_address, name);
 
                 using R = core::UserStore::Result;
                 const auto r = users_.set_auth_required(required);
@@ -2856,7 +2856,7 @@ void ControlServer::install_routes() {
                 if (!users_.auth_required())
                     return json_err(409, "this server has no accounts, so login is off");
 
-                if (const int wait = login_block_remaining(req.remote_ip_address); wait > 0) {
+                if (const int wait = login_block_remaining(req.remote_ip_address, name); wait > 0) {
                     auto r = json_err(429, "too many failed attempts — wait and try again");
                     r.add_header("Retry-After", std::to_string(wait));
                     return r;
@@ -2864,7 +2864,7 @@ void ControlServer::install_routes() {
 
                 const auto principal = users_.authenticate(name, pass);
                 if (!principal) {
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(req.remote_ip_address, name);
                     // One message for a wrong name and a wrong password.
                     // Distinguishing them would hand out the account list one
                     // guess at a time, and authenticate() already spends the
@@ -2873,7 +2873,7 @@ void ControlServer::install_routes() {
                     Logger::warn("Login failed for '{}' from {}", name, req.remote_ip_address);
                     return json_err(401, "incorrect user name or password");
                 }
-                login_note_success(req.remote_ip_address);
+                login_note_success(req.remote_ip_address, name);
 
                 const auto ttl = token_ttl_for(req);
                 const std::string token = users_.mint_token(*principal, ttl);
@@ -3683,7 +3683,7 @@ void ControlServer::install_routes() {
                 if (pass.empty())
                     return json_err(400, "your password is required to issue a token");
 
-                if (const int wait = login_block_remaining(req.remote_ip_address); wait > 0) {
+                if (const int wait = login_block_remaining(req.remote_ip_address, ctx.principal.name); wait > 0) {
                     auto r = json_err(429, "too many failed attempts — wait and try again");
                     r.add_header("Retry-After", std::to_string(wait));
                     return r;
@@ -3691,12 +3691,12 @@ void ControlServer::install_routes() {
                 // The caller's OWN password, taken from the session's name — an
                 // administrator confirming who they are, not naming somebody.
                 if (!users_.authenticate(ctx.principal.name, pass)) {
-                    login_note_failure(req.remote_ip_address);
+                    login_note_failure(req.remote_ip_address, ctx.principal.name);
                     Logger::warn("API token refused for '{}' from {} (bad password)",
                                  ctx.principal.name, req.remote_ip_address);
                     return json_err(401, "incorrect password");
                 }
-                login_note_success(req.remote_ip_address);
+                login_note_success(req.remote_ip_address, ctx.principal.name);
 
                 core::UserStore::ApiToken created;
                 std::string secret;
@@ -6764,6 +6764,9 @@ ControlServer::PeerResponse ControlServer::handle_peer_request(const std::string
         return answer(json_err(503, "the server is not running"));
     if (!core::valid_peer_id(peer_id)) return answer(json_err(400, "bad peer id"));
     if (in.body.size() > kMaxPeerMessageBytes) return answer(json_err(413, "request too large"));
+    if (in.url.size() > core::kPeerUrlMax) return answer(json_err(414, "address too long"));
+    if (core::nested_deeper_than(in.body, core::kPeerJsonLevels))
+        return answer(json_err(400, "nested too deeply"));
 
     // Built field by field: a peer gets no say in the headers, so it can't
     // name a Host or an Origin, or claim to have been forwarded.
@@ -6841,7 +6844,8 @@ void ControlServer::peer_socket_message(std::uint64_t socket, const std::string&
         std::lock_guard lock{impl_->peers_mutex};
         if (const auto it = impl_->peers.find(socket); it != impl_->peers.end()) conn = it->second;
     }
-    if (!conn || text.size() > kMaxPeerMessageBytes) return;
+    if (!conn || text.size() > kMaxPeerMessageBytes || core::nested_deeper_than(text, core::kPeerJsonLevels))
+        return;
     ws_message(*conn, text);
 }
 

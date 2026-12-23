@@ -16,6 +16,7 @@
 // ============================================================================
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -29,13 +30,25 @@ bool valid_peer_id(std::string_view id);
 std::string peer_address(std::string_view id);
 bool        is_peer_address(std::string_view address);
 
-// The name failed sign-ins are counted under. All peers share one: a peer gets
-// a new id with every connection, so counting per id would never slow anybody
-// down. Everyone else is counted by address.
-std::string login_throttle_key(std::string_view address);
+// The name failed sign-ins are counted under: the address. A peer gets a new
+// one with every connection, so counting that would never slow anybody down.
+// Peers are counted by the account they try instead, so somebody guessing one
+// account's password doesn't keep everybody else out.
+std::string login_throttle_key(std::string_view address, std::string_view account);
 
 // May a peer make this request? `path` is without the query string. The body
-// is looked at because some routes that run the show also accept a file path.
+// is looked at because some routes that run the show also accept a file path,
+// and because a cue's fields are stored as they come: one of the wrong type
+// would break the show for everybody.
 bool peer_may_request(std::string_view method, std::string_view path, std::string_view body);
+
+// Is this JSON nested deeper than `levels`? Copying or writing it takes a level of
+// the stack for each, so a small message can crash the server. Real ones have
+// fewer than ten.
+bool nested_deeper_than(std::string_view json, int levels);
+inline constexpr int kPeerJsonLevels = 32;
+
+// The longest address a peer may ask for.
+inline constexpr std::size_t kPeerUrlMax = 2048;
 
 } // namespace liveplay::core

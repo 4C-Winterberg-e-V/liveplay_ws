@@ -227,6 +227,13 @@ int main() {
         std::puts("-- guessing passwords");
         for (int i = 0; i < 5; ++i) login("op", "wrong", "guess" + std::to_string(i));
         status("a new connection doesn't reset the brake", login("op", "wrong", "guess9"), 429);
+        status("nor does another way to write the name", login(" OP", "wrong", "guess9"), 429);
+        status("others still get in", login("boss", "password1", "guess9"), 200);
+
+        std::puts("-- too much");
+        status("an endless address", call("GET", "/" + std::string(3000, 'a'), op), 414);
+        status("nested without end", call("PATCH", "/api/buses/master", op,
+               R"({"x":)" + std::string(400000, '[') + std::string(400000, ']') + "}"), 400);
 
         std::puts("-- stopping");
         // Traffic from several sides while the server goes down.

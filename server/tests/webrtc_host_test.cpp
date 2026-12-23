@@ -34,6 +34,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 using namespace liveplay;
@@ -221,7 +222,8 @@ public:
         if (a.status == 200) token = a.j().value("token", "");
         return a;
     }
-    void say(const json& j) { send(live_, next_++, j.dump()); }
+    void say(const json& j) { say_text(j.dump()); }
+    void say_text(const std::string& text) { send(live_, next_++, text); }
     bool heard(const std::string& part) {
         std::lock_guard l{mutex_};
         for (const auto& t : said_) if (t.find(part) != std::string::npos) return true;
@@ -467,6 +469,108 @@ static void run(const std::filesystem::path& dir) {
         check("nobody else's", !b.closed && b.call("GET", "/api/health").status == 200);
     }
 
+    std::puts("-- nonsense from somebody signed in");
+    {
+        // Everything a browser may say, with each value replaced by ones nobody
+        // expects. Always the same, so a failure can be repeated.
+        const json odd = {nullptr, true, -1, 0, 1e308, -1e308, 9223372036854775807LL, 18446744073709551615ULL, "",
+            "cue-1", "../../etc/passwd", std::string(3000, 'x'), std::string("\0\x7f", 2), json::array(),
+            json::object(), json::array({json::array({nullptr, 1, "a"})}), json{{"type", json::object()}}};
+        const auto mutate = [&](const json& good, const auto& use) {
+            for (const auto& [key, _] : good.items()) {
+                for (const auto& v : odd) { json bad = good; bad[key] = v; use(bad); }
+                json without = good;
+                without.erase(key);
+                use(without);
+            }
+        };
+        const std::vector<json> says = {
+            {{"type", "play"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}, {"at", 0}},
+            {{"type", "stop"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}, {"fade_ms", 10}},
+            {{"type", "pause"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}},
+            {{"type", "resume"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}, {"at", 0}},
+            {{"type", "stop_all"}, {"fade_ms", 0}}, {{"type", "stop_current"}}, {{"type", "go"}, {"at", 0}},
+            {{"type", "gain"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}, {"db", -3}, {"gain", 1}},
+            {{"type", "fade"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}, {"in_ms", 5}, {"out_ms", 5}},
+            {{"type", "seek"}, {"cue_id", "c"}, {"item_uuid", "cue-1"}, {"seconds", 0.5}, {"position", 0.5}},
+            {{"type", "set_next_item"}, {"item_uuid", "cue-1"}, {"uuid", "cue-1"}},
+            {{"type", "set_selection"}, {"uuids", {"cue-1"}}, {"item_uuid", "cue-1"}, {"anchor", "cue-1"}},
+            {{"type", "select_step"}, {"direction", 1}, {"delta", 1}, {"tab", "default"}},
+            {{"type", "set_show_mode"}, {"enabled", true}}, {{"type", "set_locale"}, {"locale", "en"}},
+            {{"type", "set_analyser"}, {"busId", "master"}}, {{"type", "set_meter_hz"}, {"hz", 10}},
+            {{"type", "set_view"}, {"playlistTab", "default"}, {"cartPage", "default"}},
+            {{"type", "bus_gain"}, {"busId", "master"}, {"gainDb", 0}, {"final", true}},
+            {{"type", "bus_mute"}, {"busId", "master"}, {"mute", false}},
+            {{"type", "bus_pfl"}, {"busId", "master"}, {"pfl", false}, {"enabled", false}}, {{"type", "ping"}}};
+        int said = 0;
+        // Carried out in order with the rest, so an answer means all before it is done.
+        const auto caught_up = [&] {
+            return b.call("POST", "/api/ui/showmode", R"({"enabled":true})").status == 200;
+        };
+        std::string stuck_at;
+        for (const auto& good : says) {
+            mutate(good, [&](json bad) {
+                if (good.contains("at") && bad.contains("at") && bad["at"] == 0) bad["at"] = b.now();
+                b.say(bad);
+                ++said;
+            });
+            if (stuck_at.empty() && !caught_up()) stuck_at = good.dump();
+        }
+        check("every command is taken", stuck_at.empty(), stuck_at);
+        for (const auto& text : {std::string{"null"}, std::string{"[]"}, std::string{"{"}, std::string(100000, '['),
+                                 std::string{"\xff\xfe"}, std::string{R"({"type":"ping","type":"go"})"}})
+            b.say_text(text);
+        check("and every text", caught_up());
+        const std::vector<std::tuple<const char*, const char*, json>> asks = {
+            {"PATCH", "/api/project/items/cue-1", {{"displayName", "One"}, {"volume", 1}, {"color", "#fff"}, {"index", {0}},
+                {"inPoint", 0}, {"outPoint", 1}, {"duration", 1}, {"fadeInDuration", 0}, {"startBehavior", {{"action", "nothing"}}},
+                {"endBehavior", {{"action", "nothing"}}}, {"duckingBehavior", {{"mode", "stop-all"}}}, {"uuid", "cue-1"}, {"type", "audio"}}},
+            {"POST", "/api/project/items/reorder", {{"uuid", "cue-1"}, {"uuids", {"cue-1"}}, {"parentUuid", nullptr}, {"index", 0}, {"position", 0}}},
+            {"POST", "/api/project/cart", {{"slot", 0}, {"itemUuid", "cue-1"}, {"page", "default"}}},
+            {"POST", "/api/project/save", {{"extra", 1}}},
+            {"POST", "/api/selection", {{"uuids", {"cue-1"}}, {"anchor", "cue-1"}}},
+            {"POST", "/api/project/items/cue-1/seek", {{"seconds", 0}, {"position", 0}}},
+            {"PATCH", "/api/buses/master", {{"name", "M"}, {"gainDb", 0}, {"muted", false}, {"sends", json::array()}, {"dsp", json::object()}}},
+            {"POST", "/api/buses/master/dsp", {{"eq", json::object()}, {"comp", json::object()}, {"enabled", true}}},
+            {"POST", "/api/buses/master/pan", {{"pan", 0}}},
+            {"POST", "/api/preview", {{"itemUuid", "cue-1"}, {"item_uuid", "cue-1"}, {"position", 0}}},
+            {"PATCH", "/api/prefs", {{"theme", {{"mode", "dark"}}}, {"locale", "en"}, {"ui", json::object()}}},
+            {"POST", "/api/ui/showmode", {{"enabled", true}}}};
+        std::string bad_answer;
+        for (const auto& [method, url, good] : asks) {
+            std::vector<std::pair<std::uint32_t, std::string>> waiting;   // all at once: quicker
+            mutate(good, [&, method = method, url = url](const json& bad) {
+                waiting.emplace_back(b.ask(method, url, bad.dump(), b.now()), bad.dump().substr(0, 200));
+                ++said;
+            });
+            for (const auto& [id, body] : waiting) {
+                const auto a = b.wait(id);
+                if ((a.status < 200 || a.status >= 500) && bad_answer.empty())
+                    bad_answer = std::string{method} + " " + url + " " + std::to_string(a.status) + " " + body +
+                                 " -> " + a.body.substr(0, 200);
+            }
+        }
+        for (const char* url : {"/api/waveform/..%2f..%2fusers.json", "/api/waveform/%00", "/api/waveform/cue-1?buckets=-1",
+                                "/api/waveform/cue-1?buckets=4294967295", "/api/waveform/cue-1?buckets=99999999999999999999",
+                                "/api/project/items?offset=-5&limit=-5", "/api/project/items?offset=99999999999&limit=99999999999",
+                                "/api//project", "/api/project/../users", "/api/cues/%ff", "//", "", "?", "/api/buses/%2e%2e"}) {
+            const auto a = b.call("GET", url);
+            ++said;
+            if ((a.status < 200 || a.status >= 500) && bad_answer.empty())
+                bad_answer = std::string{"GET "} + url + " " + std::to_string(a.status) + " " + a.body.substr(0, 200);
+        }
+        check("every question has an answer", bad_answer.empty(), bad_answer);
+        check("and it still works, after " + std::to_string(said),
+              !b.closed && b.call("GET", "/api/health").status == 200 && b.call("GET", "/api/project").status == 200);
+        const auto stored = desk.Get("/api/project");
+        check("the show can still be read", stored && stored->status == 200 && json::accept(stored->body));
+        for (const char* url : {"/api/project/items", "/api/state/summary", "/api/media/missing", "/api/buses", "/api/cues"}) {
+            const auto r = desk.Get(url);
+            check(std::string{"and "} + url, r && r->status == 200, r ? r->body.substr(0, 200) : "");
+        }
+        check("and played", b.call("POST", "/api/project/items/cue-1/play").status == 200);
+    }
+
     std::puts("-- how many");
     {
         std::vector<std::unique_ptr<Browser>> many;
@@ -480,6 +584,18 @@ static void run(const std::filesystem::path& dir) {
         }
         check("eight may be signing in, the ninth is told", many.size() == 9 && last == "busy",
               std::to_string(many.size()) + " " + last);
+        // Nobody can hold every place: whoever has been at it longest makes room.
+        std::this_thread::sleep_for(net::kTimeToSignIn + 500ms);
+        Browser late;
+        check("later on one makes room", late.join(mm, code) == "connected");
+        int gone = 0;
+        check("only one", wait_for([&] {
+            gone = 0;
+            for (const auto& x : many) gone += x->closed;
+            return gone > 0;
+        }) && gone == 1);
+        for (int i = 0; i < 60 && !late.closed; ++i) late.ask("GET", "/api/project");
+        check("who keeps asking without an account is hung up on", wait_for([&] { return late.closed.load(); }));
         many.clear();
         check("free again afterwards", wait_for([&] {
             Browser x;

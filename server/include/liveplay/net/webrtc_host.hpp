@@ -17,6 +17,7 @@
 // ============================================================================
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -32,6 +33,12 @@ struct WebRtcHostConfig {
     std::string matchmaker;   // "wss://…"; "ws://" only to this computer
     std::string stun;         // "stun:host:port", or empty for none
 };
+
+// Knowing the code isn't an account. So many may be signing in at once; one more
+// takes the place of the one that has been at it longest, but gives everybody
+// this long to type a password.
+inline constexpr std::size_t          kMaxSigningIn    = 8;
+inline constexpr std::chrono::seconds kTimeToSignIn{20};
 
 // True for an address WebRtcHost would connect to.
 bool valid_matchmaker_url(const std::string& url);

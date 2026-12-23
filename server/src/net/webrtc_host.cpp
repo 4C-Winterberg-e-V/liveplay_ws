@@ -32,7 +32,8 @@ using Clock = std::chrono::steady_clock;
 namespace {
 
 constexpr std::size_t kMaxSignedIn  = 16;
-constexpr std::size_t kMaxSigningIn = 8;      // knowing the code isn't an account
+// What somebody who hasn't signed in may get wrong before we hang up.
+constexpr int kMistakes = 50;
 constexpr auto kConnectWithin = 30s;
 constexpr auto kSignInWithin  = 2min;
 constexpr auto kGatherWithin  = 3s;           // then answer with the addresses found
@@ -248,6 +249,7 @@ struct Peer {
     std::atomic<bool> closing{false};
     std::atomic<bool> connected{false};
     std::atomic<bool> signed_in{false};
+    std::atomic<int>  mistakes{0};
     std::atomic<int>  threads_running{0};
 
     // The worker's own.
@@ -566,7 +568,17 @@ struct WebRtcHost::Impl {
         std::size_t signed_in = 0, signing_in = 0;
         {
             std::lock_guard lock{mutex};
-            for (const auto& p : peers) ++(p->signed_in ? signed_in : signing_in);
+            PeerPtr oldest;
+            for (const auto& p : peers) {
+                if (p->closing) continue;
+                ++(p->signed_in ? signed_in : signing_in);
+                if (!p->signed_in && (!oldest || p->created < oldest->created)) oldest = p;
+            }
+            // Or somebody with nothing but the code could take every place.
+            if (signing_in >= kMaxSigningIn && Clock::now() - oldest->created > kTimeToSignIn) {
+                end(oldest);
+                --signing_in;
+            }
         }
         if (signed_in >= kMaxSignedIn || signing_in >= kMaxSigningIn) {
             Logger::warn("Internet access: turned a browser away, too many are connected");
@@ -685,6 +697,7 @@ struct WebRtcHost::Impl {
 
     void on_request(const PeerPtr& peer, const core::PeerMessage& m) {
         const auto respond = [&](int status, const std::string& type, const std::string& body) {
+            if (status >= 400 && !peer->signed_in && ++peer->mistakes > kMistakes) return end(peer);
             if (!peer->answers.add(m.id, json{{"status", status}, {"type", type}}.dump() + "\n" + body))
                 end(peer);
         };
