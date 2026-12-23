@@ -17,12 +17,15 @@
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
+#include <sodium.h>
 #include <rtc/rtc.hpp>
 
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -354,6 +357,27 @@ static void run(const std::filesystem::path& dir) {
     check("not signed in: no commands", wait_for([&] { return b.heard(R"("status":401)"); }));
     check("a wrong password", b.login("op", "nope").status == 401);
     check("signs in", b.login("op", "password2").status == 200 && !b.token.empty());
+    {
+        // Shorter than on the show's own network, and the token itself says so.
+        const auto life = [](const std::string& body) {
+            const json r = json::parse(body);
+            const auto t = r["token"].get<std::string>();
+            const auto from = t.find('.') + 1;
+            auto part = t.substr(from, t.rfind('.') - from);
+            std::vector<unsigned char> raw(part.size());
+            std::size_t n = 0;
+            if (sodium_base642bin(raw.data(), raw.size(), part.data(), part.size(), nullptr, &n, nullptr,
+                                  sodium_base64_VARIANT_URLSAFE_NO_PADDING) != 0) return std::pair{0LL, 0LL};
+            const auto until = json::parse(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(n))["x"].get<long long>();
+            return std::pair{r["expiresIn"].get<long long>(), until - static_cast<long long>(std::time(nullptr))};
+        };
+        const auto body = json{{"name", "op"}, {"password", "password2"}}.dump();
+        const auto far  = life(b.call("POST", "/api/auth/login", body).body);
+        const auto near = life(desk.Post("/api/auth/login", body, "application/json")->body);
+        check("signed in for hours", far.first == 18 * 3600 && std::abs(far.second - far.first) < 60,
+              std::to_string(far.first) + " " + std::to_string(far.second));
+        check("and for a month at the desk", near.first == 30 * 86400 && std::abs(near.second - near.first) < 60);
+    }
     check("goes live", b.open_live());
     check("counted", status()["connections"] == 1);
     check("sees the show", b.call("GET", "/api/project").status == 200);

@@ -96,7 +96,7 @@
         "setupRequired": true,
         "tokenTtlSeconds": 2592000
       },
-      "notes": "setupRequired means there are no accounts, not merely that login is disabled.",
+      "notes": "setupRequired means there are no accounts, not merely that login is disabled. tokenTtlSeconds is 64800 (18 hours) over the internet.",
       "errors": [],
       "sourceLine": 2644
     },

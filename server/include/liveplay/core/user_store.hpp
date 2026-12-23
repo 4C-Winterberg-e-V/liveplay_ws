@@ -77,6 +77,9 @@ std::optional<UserRole> role_from_string(const std::string& s);
 // One owner for the number, per the O5 rule — the routes and the docs both
 // read it from here.
 inline constexpr std::int64_t kTokenTtlSeconds = 30LL * 24 * 60 * 60;   // 30 days
+// Over the internet: a day's work, and no more. Not a whole day, or somebody who
+// signed in for last night's show would be asked again in the middle of this one.
+inline constexpr std::int64_t kPeerTokenTtlSeconds = 18LL * 60 * 60;
 
 // Shortest password the store will accept. Not a policy engine — a floor.
 inline constexpr std::size_t kMinPasswordLength = 8;
@@ -332,7 +335,7 @@ public:
                                           const std::string& password) const;
 
     // Mint a token for a principal already established by authenticate().
-    std::string mint_token(const Principal& p) const;
+    std::string mint_token(const Principal& p, std::int64_t ttl_seconds = kTokenTtlSeconds) const;
 
     // The reverse, for BOTH kinds of credential — a session token minted above,
     // and an API token issued below. One entry point on purpose: there are two

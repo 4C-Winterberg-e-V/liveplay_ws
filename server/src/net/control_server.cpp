@@ -590,6 +590,10 @@ crow::response serve_web_ui(const std::string& web_root, const crow::request& re
     return res;
 }
 
+static std::int64_t token_ttl_for(const crow::request& req) {
+    return core::is_peer_address(req.remote_ip_address) ? core::kPeerTokenTtlSeconds : core::kTokenTtlSeconds;
+}
+
 // ---------------------------------------------------------------------------
 // Login throttling
 // ---------------------------------------------------------------------------
@@ -2726,7 +2730,7 @@ void ControlServer::install_routes() {
     // they are. A prospective attacker learns nothing they could not learn by
     // watching whether /api/health and /api/cues disagree.
     CROW_ROUTE(app, "/api/auth/status").methods(crow::HTTPMethod::Get)
-        ([this]{
+        ([this](const crow::request& req){
             return json_ok(json{
                 {"authRequired", users_.auth_required()},
                 {"userCount",    users_.user_count()},
@@ -2735,7 +2739,7 @@ void ControlServer::install_routes() {
                 // account — which is exactly as open as the server already is
                 // with no accounts at all, and it closes the moment one exists.
                 {"setupRequired", users_.user_count() == 0},
-                {"tokenTtlSeconds", core::kTokenTtlSeconds},
+                {"tokenTtlSeconds", token_ttl_for(req)},
             });
         });
 
@@ -2871,14 +2875,15 @@ void ControlServer::install_routes() {
                 }
                 login_note_success(req.remote_ip_address);
 
-                const std::string token = users_.mint_token(*principal);
+                const auto ttl = token_ttl_for(req);
+                const std::string token = users_.mint_token(*principal, ttl);
                 if (token.empty()) return json_err(500, "could not issue a token");
                 Logger::info("Login: '{}' ({}) from {}", principal->name,
                              core::to_string(principal->role), req.remote_ip_address);
                 const auto account = users_.find_by_id(principal->id);
                 return json_ok(json{
                     {"token",     token},
-                    {"expiresIn", core::kTokenTtlSeconds},
+                    {"expiresIn", ttl},
                     {"user", json{
                         {"id",   principal->id},
                         {"name", principal->name},
