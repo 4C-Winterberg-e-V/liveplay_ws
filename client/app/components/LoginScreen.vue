@@ -33,6 +33,8 @@
 
         <p class="lgn-body">
           {{ isSetup ? t('login.setupMessage') : t('login.message', { url: server.serverUrl }) }}
+          <!-- A link can carry anybody's code. -->
+          <template v-if="overInternet">{{ t('internet.checkCode') }}</template>
         </p>
 
         <form class="lgn-form" @submit.prevent="submit">

@@ -546,6 +546,7 @@
     "joining": "Verbindet mit {code}…",
     "joinRetrying": "LivePlay versucht es weiter.",
     "otherCode": "Anderen Code eingeben",
+    "checkCode": "Gib dein Passwort nur ein, wenn das der Code auf deinem Showrechner ist.",
     "framed": "Zu deiner Sicherheit läuft LivePlay nur in einem eigenen Tab.",
     "openTab": "In neuem Tab öffnen",
     "unsupported": "Dieser Browser kann sich nicht über das Internet verbinden: WebRTC fehlt oder ist ausgeschaltet. Auf dem iPhone schaltet der Blockierungsmodus es aus.",

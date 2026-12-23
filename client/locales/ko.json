@@ -1803,6 +1803,7 @@
     "joining": "Connecting to {code}…",
     "joinRetrying": "LivePlay keeps trying.",
     "otherCode": "Enter Another Code",
+    "checkCode": "이 코드가 공연용 컴퓨터에 표시된 코드일 때만 비밀번호를 입력하세요.",
     "framed": "For your safety, LivePlay only runs in a tab of its own.",
     "openTab": "Open in a New Tab",
     "unsupported": "This browser can't connect over the internet: WebRTC is missing or switched off. On an iPhone, Lockdown Mode switches it off.",
