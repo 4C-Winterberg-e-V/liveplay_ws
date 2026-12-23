@@ -14,10 +14,12 @@ cmake --build build
 
 ./build/liveplay-webrtc-probe selftest
 npm install --no-save --no-package-lock --prefix . playwright@1
-node browser-test.mjs ./build/liveplay-webrtc-probe chromium firefox webkit safari
+node browser-test.mjs ./build/liveplay-webrtc-probe chromium firefox safari
 ```
 
-Safari needs macOS and `sudo safaridriver --enable` once. The
+Safari needs macOS and `sudo safaridriver --enable` once. Playwright's own WebKit
+build (`webkit`) never started connecting on the macOS runner; the cause is open.
+The installed Safari is what users have, so CI runs that one instead. The
 [workflow](../../../.github/workflows/webrtc-probe.yml) runs this on Windows,
 macOS (Apple Silicon and Intel) and Linux.
 

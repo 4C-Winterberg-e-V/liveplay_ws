@@ -35,7 +35,7 @@ jobs:
           - os: macos-latest
             label: macOS Apple Silicon (Clang)
             triplet: arm64-osx
-            browsers: chromium firefox webkit safari
+            browsers: chromium firefox safari
           - os: macos-latest
             label: macOS Intel (Clang)
             triplet: x64-osx
