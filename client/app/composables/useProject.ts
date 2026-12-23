@@ -2063,7 +2063,7 @@ export const useProject = () => {
           case 'event_fired':
             // Handled in useEvents (feedback only, nothing in the document).
             break;
-          case 'remote_changed': {
+          case 'remote_layout_changed': {
             // Every client, the one that saved included, adopts the server's
             // cleaned layout: it is what the next whole-document save carries.
             if (patch.remote && typeof patch.remote === 'object') p.remote = patch.remote;

@@ -216,7 +216,7 @@ function fakeMixer() {
 
     // ---- Buttons -------------------------------------------------------------
     osc.length = 0; desk.log.length = 0;
-    r = await req('/api/remote/controls/go/fire', { method: 'POST', body: {} });
+    r = await req('/api/project/remote/controls/go/fire', { method: 'POST', body: {} });
     await sleep(200);
     ok('a button runs its steps', r.body?.ok === true && osc.includes('/remote/one') && osc.includes('/remote/two'),
        `${JSON.stringify(r.body)} ${osc.join(',')}`);
@@ -225,43 +225,43 @@ function fakeMixer() {
        desk.log.some(m => m.address === '/-snap/load' && m.args[0]?.value === 3),
        desk.log.map(m => m.address).join(','));
     osc.length = 0;
-    r = await req('/api/remote/controls/off/fire', { method: 'POST', body: {} });
+    r = await req('/api/project/remote/controls/off/fire', { method: 'POST', body: {} });
     await sleep(150);
     ok("a connection without Remote control can't be used",
        r.body?.ok === false && /Remote/.test(r.body?.error ?? '') && !osc.includes('/never'), JSON.stringify(r.body));
-    r = await req('/api/remote/controls/empty/fire', { method: 'POST', body: {} });
+    r = await req('/api/project/remote/controls/empty/fire', { method: 'POST', body: {} });
     ok('an empty button says so', r.body?.ok === false && !!r.body?.error, JSON.stringify(r.body));
-    r = await req('/api/remote/controls/vox/fire', { method: 'POST', body: {} });
+    r = await req('/api/project/remote/controls/vox/fire', { method: 'POST', body: {} });
     ok("a fader isn't a button", r.body?.ok === false, JSON.stringify(r.body));
-    r = await req('/api/remote/controls/nope/fire', { method: 'POST', body: {} });
+    r = await req('/api/project/remote/controls/nope/fire', { method: 'POST', body: {} });
     ok('a missing control is refused', r.status === 404, `HTTP ${r.status}`);
-    r = await req('/api/remote/controls/nope/level', { method: 'POST', body: { db: -10 } });
+    r = await req('/api/project/remote/controls/nope/level', { method: 'POST', body: { db: -10 } });
     ok('…by the level route too', r.status === 404, `HTTP ${r.status}`);
-    r = await req('/api/remote/controls/go/level', { method: 'POST', body: { db: -10 } });
+    r = await req('/api/project/remote/controls/go/level', { method: 'POST', body: { db: -10 } });
     ok("a button isn't a fader", r.status === 400, `HTTP ${r.status}`);
 
     // ---- Faders over REST ----------------------------------------------------
     desk.log.length = 0;
-    r = await req('/api/remote/controls/vox/level', { method: 'POST', body: { db: -20 } });
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { db: -20 } });
     await sleep(200);
     let fader = desk.values.get('/ch/01/mix/fader')?.value;
     ok('a fader sets the desk at once', r.status === 200 && near(fader, dbToFader(-20)), `${fader}`);
-    r = await req('/api/remote/controls/vox/level', { method: 'POST', body: { db: 6 } });
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { db: 6 } });
     await sleep(200);
     fader = desk.values.get('/ch/01/mix/fader')?.value;
     ok("the connection's max level caps it", near(fader, dbToFader(0)), `${fader}`);
-    r = await req('/api/remote/controls/vox/level', { method: 'POST', body: { muted: true } });
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { muted: true } });
     await sleep(200);
     ok("mute presses the strip's ON button", desk.values.get('/ch/01/mix/on')?.value === 0,
        JSON.stringify(desk.values.get('/ch/01/mix/on')));
-    await req('/api/remote/controls/vox/level', { method: 'POST', body: { muted: false } });
-    r = await req('/api/remote/controls/mon/level', { method: 'POST', body: { db: -10 } });
+    await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { muted: false } });
+    r = await req('/api/project/remote/controls/mon/level', { method: 'POST', body: { db: -10 } });
     await sleep(200);
     ok('a send level is set on its own address', near(desk.values.get('/ch/01/mix/03/level')?.value, dbToFader(-10)),
        JSON.stringify(desk.values.get('/ch/01/mix/03/level')));
-    r = await req('/api/remote/controls/vox/level', { method: 'POST', body: {} });
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', body: {} });
     ok('a level with nothing to set is refused', r.status === 400, `HTTP ${r.status}`);
-    r = await req('/api/remote/controls/vox/level', { method: 'POST', body: { db: 'loud' } });
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { db: 'loud' } });
     ok('a level that isn\'t a number is refused', r.status === 400, `HTTP ${r.status}`);
 
     // A fade an event started, then a hand on the fader: the hand wins.
@@ -269,7 +269,7 @@ function fakeMixer() {
       plugin: 'xair', connectionId: 'xr', action: 'fader', options: { strip: 'ch/01', level: -60, fade: 3 },
     } } });
     await sleep(300);
-    await req('/api/remote/controls/vox/level', { method: 'POST', body: { db: -5 } });
+    await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { db: -5 } });
     await sleep(800);
     fader = desk.values.get('/ch/01/mix/fader')?.value;
     ok('a hand on the fader ends a running fade', near(fader, dbToFader(-5)), `${fader}`);
@@ -280,7 +280,7 @@ function fakeMixer() {
     ws.addEventListener('message', (e) => {
       try {
         const m = JSON.parse(typeof e.data === 'string' ? e.data : '');
-        if (m.op === 'remote_levels' || m.op === 'remote_changed') frames.push(m);
+        if (m.op === 'remote_levels' || m.op === 'remote_layout_changed') frames.push(m);
       } catch { /* meters */ }
     });
     await new Promise((res, rej) => { ws.addEventListener('open', res); ws.addEventListener('error', rej); });
@@ -321,13 +321,13 @@ function fakeMixer() {
     frames.length = 0;
     await req('/api/project/remote', { method: 'PUT', body: { columns: 6, controls: [] } });
     await sleep(300);
-    ok('every window hears a new layout', frames.some(f => f.op === 'remote_changed' && f.remote?.columns === 6),
+    ok('every window hears a new layout', frames.some(f => f.op === 'remote_layout_changed' && f.remote?.columns === 6),
        JSON.stringify(frames).slice(0, 200));
 
     // Remote off on the desk's connection: its faders stop working.
     await req('/api/project/remote', { method: 'PUT', body: layout });
     await req('/api/events/connections', { method: 'PUT', body: { connections: connections(false) } });
-    r = await req('/api/remote/controls/vox/level', { method: 'POST', body: { db: -40 } });
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', body: { db: -40 } });
     await sleep(300);
     ok('switching Remote control off stops its faders',
        !near(desk.values.get('/ch/01/mix/fader')?.value, dbToFader(-40)), `${desk.values.get('/ch/01/mix/fader')?.value}`);
@@ -340,6 +340,17 @@ function fakeMixer() {
     await req('/api/users', { method: 'POST', body: { name: 'remoteadmin', password: 'remote-test-pass-1', role: 'admin' } });
     r = await req('/api/auth/login', { method: 'POST', body: { name: 'remoteadmin', password: 'remote-test-pass-1' } });
     const admin = r.body?.token;
+    // Phones sign in as operators, and phone remote's own /api/remote routes are
+    // for administrators: the pane's must not fall under that rule.
+    await req('/api/users', { method: 'POST', token: admin, body: { name: 'remoteop', password: 'remote-test-pass-2', role: 'operator' } });
+    r = await req('/api/auth/login', { method: 'POST', body: { name: 'remoteop', password: 'remote-test-pass-2' } });
+    const operator = r.body?.token;
+    r = await req('/api/remote', { token: operator });
+    ok('an operator is not an administrator', !!operator && r.status === 403, `HTTP ${r.status}`);
+    r = await req('/api/project/remote/controls/empty/fire', { method: 'POST', token: operator, body: {} });
+    ok('…but can press a button', r.status === 200, `HTTP ${r.status}`);
+    r = await req('/api/project/remote/controls/vox/level', { method: 'POST', token: operator, body: { db: -12 } });
+    ok('…and move a fader', r.status === 200, `HTTP ${r.status}`);
     r = await req('/api/tokens', { method: 'POST', token: admin, body: { name: 'remote-test', password: 'remote-test-pass-1' } });
     const apiToken = r.body?.token;
     r = await req('/api/project/remote', { token: apiToken });

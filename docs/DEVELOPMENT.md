@@ -62,6 +62,8 @@ The `debug` preset writes to `server/build-debug`. The root `server:configure` c
 | Playable formats agree (server, renderer, Electron dialog) | `node client/tests/audio-formats-tests.js` |
 | Which keys reach the transport from a focused control | `node client/tests/hotkey-guard-tests.js` |
 | Remote pane raster and fader taper | `node client/tests/remote-grid-tests.mjs` |
+| Phone remote in the browser (server address, Show Mode follow) | `node client/tests/phone-remote-tests.mjs` |
+| Phone mixer fader (law, relative drag, scroll vs. drag) | `node client/tests/phone-mixer-tests.mjs` |
 | Server unit suites | Configure with `-DLIVEPLAY_BUILD_TESTS=ON`, build, then run CTest |
 | Audio integration | [E2E guide](../server/tests/e2e/README.md); many suites require an audio device |
 | Documentation site | `npm run generate` from `docs-site/` |
@@ -75,7 +77,7 @@ cmake --build --preset vs2022
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Use `default` instead of `vs2022` for the Ninja build. There are fifteen registered CTest suites: meter, device_name, media_names, show_tabs, secret_headers, secrets, remote_controls, mixer, biquad, dynamics, stereo, drift, topo, envelope and waveform.
+Use `default` instead of `vs2022` for the Ninja build. There are sixteen registered CTest suites: meter, device_name, media_names, show_tabs, secret_headers, secrets, remote_access, remote_controls, mixer, biquad, dynamics, stereo, drift, topo, envelope and waveform.
 
 ## Repository map
 

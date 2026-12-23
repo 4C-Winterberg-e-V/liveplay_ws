@@ -7,7 +7,7 @@
 // the desk back — and this keeps what the pane draws:
 //
 //   * layout       — the show's `remote` part, mirrored in the project like
-//                    the connections (useProject adopts remote_changed);
+//                    the connections (useProject adopts remote_layout_changed);
 //   * connections  — the ones switched on for Remote control in Settings ›
 //                    Connections; the pane exists only while there is one;
 //   * levels       — every fader's dB and mute, fed by the `remote_levels`
