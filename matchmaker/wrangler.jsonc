@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "liveplay-matchmaker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "send_metrics": false,
+  // No request logs: the address of a room is nobody's business.
+  "observability": { "enabled": false },
+  // Rooms are only reachable at the address you choose when you deploy this.
+  "workers_dev": false,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  // SQLite-backed objects are the kind the free plan has.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  // Per address: enough for a crew behind one router, too little to search for rooms.
+  "ratelimits": [
+    { "name": "PER_ADDRESS", "namespace_id": "4480", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "vars": {
+    // Pages that may ask to join, separated by spaces. Empty: any.
+    "JOIN_ORIGINS": ""
+  }
+}

@@ -24,6 +24,7 @@ client/dist-electron/
 package-lock.json
 !/package-lock.json
 !/docs-site/package-lock.json
+!/matchmaker/package-lock.json
 build/
 !client/build/
 out/

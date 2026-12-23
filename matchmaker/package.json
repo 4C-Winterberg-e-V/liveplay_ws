@@ -1,0 +1,20 @@
+{
+  "name": "liveplay-matchmaker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Introduces a browser to a LivePlay server so they can connect over WebRTC.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "types": "tsc --noEmit",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "libsodium-wrappers-sumo": "^0.9.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0",
+    "ws": "^8.23.4"
+  }
+}
