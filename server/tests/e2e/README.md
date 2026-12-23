@@ -78,7 +78,7 @@ Each accepts an optional server executable path. Their default points at the Win
 | `server-config-e2e.js` | Stored/effective configuration and lock; temporarily owns configuration |
 | `remote-access-e2e.js` | Phone remote: off by default, who may configure it, served UI, Host allow-list, accounts required, the browser gate on REST and the socket, restart; temporarily owns `remote-access.json` (`LIVEPLAY_E2E_PORT` overrides port 4574; optional second argument: a real web root) |
 | `webrtc-e2e.mjs` | Remote access over the internet with a real browser and the real matchmaker, both local: join code, sign-in, running a cue, no late GO after a dropout, commands during a big answer, turning it off; `[serverExe]`, owns its server, needs `npm ci` in `matchmaker/` and Playwright's Chromium |
-| `webrtc-ui-e2e.mjs` | The phone interface, the same steps over the network and over the internet, plus a replaced connection, a late GO and the settings; `<serverExe> <build> <internet build> [screenshot folder]`, builds and needs are in its header |
+| `webrtc-ui-e2e.mjs` | The phone interface, the same steps over the network and over the internet, plus the join page, a replaced connection, a late GO and the settings; `<serverExe> <build> <internet build> [screenshot folder]`, builds and needs are in its header |
 
 Run these serially. Read their setup/cleanup code before using a binary directory that contains real installation data.
 

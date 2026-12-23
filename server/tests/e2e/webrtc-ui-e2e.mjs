@@ -7,16 +7,19 @@
 //   • An edit is saved into the show's file, without the page naming that file.
 //   • A connection that dies is replaced, and what changed meanwhile shows up.
 //   • A GO that arrives too late isn't carried out, and the page says so.
+//   • The join page: the code typed in, messages for what goes wrong, nothing
+//     loaded from the show computer, its Content Security Policy, no frames.
 //   • The settings on the show computer: switch, code, QR code, devices, new code.
 //
 // The connection itself is webrtc-e2e.mjs's and webrtc_host_test.cpp's. Starts
 // its own server and matchmaker; nothing leaves this machine. Needs `npm ci` in
 // matchmaker/, Playwright's Chromium and the interface built twice (client/):
 //
-//   npm run build                                    and copy .output/public to A
+//   npm run build            into .output/public
 //   LIVEPLAY_JOIN_MATCHMAKER=ws://matchmaker.invalid LIVEPLAY_JOIN_STUN=none \
-//     npm run build                                  and copy .output/public to B
-//   node server/tests/e2e/webrtc-ui-e2e.mjs <liveplay-server> <A> <B> [folder for screenshots]
+//     npm run build:remote   into .output-remote/public
+//   node server/tests/e2e/webrtc-ui-e2e.mjs <liveplay-server> client/.output/public \
+//     client/.output-remote/public [folder for screenshots]
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -29,9 +32,10 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const { chromium } = require('playwright');
-const [EXE, LAN_UI, JOIN_UI, SHOTS] = process.argv.slice(2);
+const [EXE, LAN_UI, JOIN_UI, SHOTS] = process.argv.slice(2).map(p => path.resolve(p));
 if (!JOIN_UI) { console.error('usage: webrtc-ui-e2e.mjs <server> <build> <internet build> [screenshots]'); process.exit(2); }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-webrtc-ui-'));
+const VERSION = JSON.parse(fs.readFileSync(path.join(root, 'client/package.json'), 'utf8')).version;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 let failures = 0;
@@ -94,14 +98,21 @@ async function main() {
   const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
     '.woff2': 'font/woff2', '.png': 'image/png', '.json': 'application/json' };
   pageServer = http.createServer((req, res) => {
-    const file = path.join(JOIN_UI, path.normalize(decodeURIComponent(req.url.split('?')[0])).replace(/\/$/, '/index.html'));
-    if (!file.startsWith(path.resolve(JOIN_UI)) || !fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
+    const url = decodeURIComponent(req.url.split('?')[0]);
+    if (url === '/frame') { res.setHeader('Content-Type', 'text/html'); res.end('<iframe src="/liveplay/remote/" width=380 height=500>'); return; }
+    // Where it is going to be, and the same page from an older release.
+    const [, at, rest] = /^\/liveplay\/(remote|old)(\/.*)$/.exec(url) ?? [];
+    if (!at) { res.statusCode = 404; res.end(); return; }
+    const file = path.join(JOIN_UI, path.normalize(rest).replace(/\/$/, '/index.html'));
+    if (!file.startsWith(JOIN_UI) || !fs.existsSync(file)) { res.statusCode = 404; res.end(); return; }
     res.setHeader('Content-Type', types[path.extname(file)] ?? 'application/octet-stream');
     const data = fs.readFileSync(file);
-    res.end(file.endsWith('.js') ? data.toString().replaceAll('ws://matchmaker.invalid', matchmaker) : data);
+    if (!/\.(js|html)$/.test(file)) { res.end(data); return; }
+    const text = data.toString().replaceAll('ws://matchmaker.invalid', matchmaker);
+    res.end(at === 'old' && file.endsWith('.js') ? text.replaceAll(VERSION, '1.9.0') : text);
   }).listen(0, '127.0.0.1');
   await new Promise(done => pageServer.once('listening', done));
-  const joinPage = `http://127.0.0.1:${pageServer.address().port}/`;
+  const joinPage = `http://127.0.0.1:${pageServer.address().port}/liveplay/remote/`;
 
   start(process.execPath, [path.join(root, 'matchmaker/node_modules/wrangler/bin/wrangler.js'), 'dev', '--local',
     '--ip', '127.0.0.1', '--port', String(mmPort), '--inspector-port', String(inspector),
@@ -109,7 +120,7 @@ async function main() {
   { cwd: path.join(root, 'matchmaker'), detached: process.platform !== 'win32',
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' } }).group = true;
   const server = start(EXE, ['--port', String(port), '--bind', '127.0.0.1', '--data-dir', path.join(dir, 'data'),
-    '--web-root', path.resolve(LAN_UI), '--matchmaker', matchmaker, '--stun', 'none', '--join-page', joinPage]);
+    '--web-root', LAN_UI, '--matchmaker', matchmaker, '--stun', 'none', '--join-page', joinPage]);
 
   let token = '';
   const rest = async (p, method = 'GET', body) => {
@@ -143,10 +154,15 @@ async function main() {
 
   browser = await chromium.launch();
   const errors = [];
+  const violations = [];
   const open = async (url, options = PHONE) => {
     const context = await browser.newContext(options);
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));
+    page.on('console', (m) => { if (/Content.Security.Policy/i.test(m.text())) violations.push(m.text()); });
+    page.asked = new Set();
+    page.on('request', r => page.asked.add(new URL(r.url()).origin));
+    page.on('websocket', w => page.asked.add(new URL(w.url()).origin));
     await page.addInitScript(() => {
       globalThis.links = [];
       const Real = globalThis.RTCPeerConnection;
@@ -216,6 +232,69 @@ async function main() {
   };
   const lan = await run('network', `${base}/`);
   await lan.context().close();
+
+  // ---- The join page ----------------------------------------------------------
+  const join = await open(joinPage);
+  const codeField = join.locator('.join input');
+  await codeField.waitFor({ timeout: 15000 });
+  await shot(join, 'join-code');
+  await codeField.fill('XHF4-SD45');
+  await join.locator('.join-btn').tap();
+  ok('join page: says when it isn\'t a code', !!await until(() => join.locator('.join-error').count()));
+  await shot(join, 'join-invalid');
+  await codeField.fill('0000 0000 0000');
+  await join.locator('.join-btn').tap();
+  ok('join page: says when nobody is there', !!await until(() => join.locator('.join-error', { hasText: 'online' }).count(), 15000));
+  await shot(join, 'join-offline');
+  await join.locator('.join-btn').tap();
+  await codeField.waitFor();
+  await codeField.fill(code.toLowerCase().replaceAll('-', ''));
+  await codeField.press('Enter');
+  await join.locator('.lgn-form').waitFor({ timeout: 15000 });
+  await shot(join, 'join-login');
+  ok('join page: another code from the sign-in', await join.locator('.lgn-btn', { hasText: 'Another' }).count() === 1);
+  await signIn(join);
+  await row(join, 2).locator('button[title="Set As Next"]').tap({ timeout: 15000 });
+  await join.locator('.play-next-btn:not([disabled])').tap({ timeout: 15000 });
+  ok('join page: from the code to GO', !!await until(async () => await playing() === 1));
+  await join.locator('.panic-btn').tap();
+  await until(async () => await playing() === 0);
+  const kept = await join.evaluate(() => ({ local: JSON.stringify({ ...localStorage }), token:
+    Object.entries({ ...sessionStorage }).find(([k]) => k.startsWith('liveplay.authToken'))?.[1] ?? '' }));
+  const until_ = JSON.parse(Buffer.from(kept.token.split('.')[1] ?? 'e30', 'base64url').toString()).x - Date.now() / 1000;
+  ok('join page: signed in for this tab, and for hours', until_ > 3600 && until_ < 24 * 3600 && !kept.local.includes('lp1.'));
+  ok('join page: loads nothing from the show computer', [...join.asked].every(o => [new URL(joinPage).origin, matchmaker].includes(o)),
+    [...join.asked].join(' '));
+  ok('join page: its policy is in nobody\'s way', violations.length === 0, violations.join('\n'));
+  ok('join page: and stops foreign code', await join.evaluate(async (elsewhere) => {
+    const s = document.createElement('script');
+    s.textContent = 'globalThis.foreign = true';
+    document.head.append(s);
+    const sent = await fetch(elsewhere).then(() => true, () => false);
+    return !globalThis.foreign && !sent;
+  }, `${base}/api/health`));
+  violations.length = 0;
+  // Another QR code, opened in the same tab.
+  await join.evaluate(() => { location.hash = '#1111-1111-1111'; });
+  ok('join page: another link in the same tab', !!await until(async () =>
+    (await join.locator('.join-status').textContent()).includes('1111-1111-1111'), 15000));
+  await join.context().close();
+  const framed = await open(joinPage.replace('/liveplay/remote/', '/frame'));
+  ok('join page: not in a frame', !!await until(() => framed.frameLocator('iframe').locator('.join a').count(), 15000) &&
+    await framed.frameLocator('iframe').locator('input').count() === 0);
+  await framed.context().close();
+  const old = await open(`${joinPage.replace('remote', 'old')}#${code}`);
+  await signIn(old);
+  ok('join page: says when the versions differ', !!await until(() =>
+    old.locator('.peer-notice', { hasText: '1.9.0' }).count(), 15000));
+  await shot(old, 'join-version');
+  await old.locator('.peer-notice button').tap();
+  await old.reload();
+  await old.locator('.playlist-item').first().waitFor({ timeout: 15000 });
+  await sleep(300);
+  ok('join page: once', await old.locator('.peer-notice').count() === 0);
+  await old.context().close();
+
   const page = await run('internet', `${joinPage}#${code}`);
   ok('internet: the code is gone from the address', !page.url().includes('#'), page.url());
 
@@ -282,6 +361,7 @@ async function main() {
   await shot(page, 'internet-replaced');
   await box.click();
   ok('settings: turned off', !!await until(async () => !await box.isChecked() && !await desk.locator('.internet-code').count()));
+  ok('the policy was in nobody\'s way', violations.length === 0, violations.join('\n'));
   ok('no page broke', errors.length === 0, errors.join('\n'));
 }
 
