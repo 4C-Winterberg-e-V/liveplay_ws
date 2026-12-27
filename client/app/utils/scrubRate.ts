@@ -1,4 +1,4 @@
-// Fine scrubbing for the volume faders (the mixer's and the phone
+// Fine scrubbing for every fader (the Remote pane's, the mixer's, the phone
 // mixer's), as on a phone's audio player. Pure, for client/tests/scrub-rate-tests.mjs.
 
 /**

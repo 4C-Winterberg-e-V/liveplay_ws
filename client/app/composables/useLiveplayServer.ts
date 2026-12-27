@@ -23,6 +23,7 @@
 // =====================================================================
 import { reactive, ref, shallowRef, computed } from 'vue';
 import type { Bus, BusDsp } from '~/types/project';
+import type { RemoteLayout } from '~/types/remote';
 import { pageServerBase } from '~/utils/phoneRemote';
 import type {
   EventConnection,
@@ -1882,7 +1883,7 @@ function createClient() {
   // { pending, jobId } rather than hold one of its I/O threads, so the result
   // is collected here. The longest it can legitimately take is a 30 s timeout
   // on each phase of an HTTP Test.
-  async function settleEventJob<T>(first: T): Promise<T> {
+  async function settleEventJob<T>(first: T, signal?: AbortSignal): Promise<T> {
     let reply = first as T & { pending?: boolean; jobId?: string };
     const jobId = reply?.jobId;
     if (!reply?.pending || !jobId) return reply;
@@ -1896,16 +1897,41 @@ function createClient() {
       }
       await new Promise(resolve => setTimeout(resolve, 150));
       reply = await rest<T & { pending?: boolean; jobId?: string }>(
-        `/api/events/jobs/${encodeURIComponent(jobId)}`);
+        `/api/events/jobs/${encodeURIComponent(jobId)}`, { signal });
     }
     return reply;
   }
 
-  async function testEvent(req: EventTestRequest): Promise<EventTestResult> {
+  // `signal` stops the waiting, not a step the device already has.
+  async function testEvent(req: EventTestRequest, signal?: AbortSignal): Promise<EventTestResult> {
     return await settleEventJob(await rest<EventTestResult>('/api/events/test', {
       method: 'POST',
       body: JSON.stringify(req),
-    }));
+      signal,
+    }), signal);
+  }
+
+  // ---- Remote pane --------------------------------------------------
+  // The layout has its own route, like the cart keys: the server answers
+  // every client with remote_layout_changed. Buttons fire through REST (one answer
+  // per press, which the tile flashes); faders go over the socket, because a
+  // drag is a stream and only its latest value matters.
+  async function fetchRemoteLayout(): Promise<RemoteLayout> {
+    return rest<RemoteLayout>('/api/project/remote');
+  }
+  async function saveRemoteLayout(layout: RemoteLayout): Promise<RemoteLayout> {
+    return rest<RemoteLayout>('/api/project/remote', { method: 'PUT', body: JSON.stringify(layout) });
+  }
+  async function fireRemoteControl(id: string): Promise<{ ok: boolean; error?: string }> {
+    return await settleEventJob(await rest<{ ok: boolean; error?: string }>(
+      `/api/project/remote/controls/${encodeURIComponent(id)}/fire`, { method: 'POST', body: '{}' }));
+  }
+  function setRemoteLevel(controlId: string, value: { db?: number; muted?: boolean; client?: string; seq?: number }) {
+    wsSend({ type: 'remote_level', controlId, ...value });
+  }
+  /** This window shows a Remote pane (on) or no longer does (off). */
+  function watchRemoteLevels(on: boolean) {
+    wsSend({ type: 'remote_watch', on });
   }
 
   // Land a file dropped from the OS into the server's media root and return
@@ -2048,6 +2074,11 @@ function createClient() {
     fetchEventConnections,
     saveEventConnections,
     testEvent,
+    fetchRemoteLayout,
+    saveRemoteLayout,
+    fireRemoteControl,
+    setRemoteLevel,
+    watchRemoteLevels,
     fetchEventOptions,
     discoverEventDevices,
     requestWaveformGeneration,

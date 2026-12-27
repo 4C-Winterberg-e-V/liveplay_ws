@@ -20,7 +20,7 @@
        than toggling it, so there is never an empty workspace on a phone. -->
   <nav v-if="deck" class="ws-bar ws-bar--deck" :aria-label="t('workspace.barLabel')">
     <button
-      v-for="p in PANES"
+      v-for="p in visiblePanes"
       :key="p.id"
       type="button"
       class="ws-tile"
@@ -34,7 +34,7 @@
   </nav>
   <div v-else class="ws-bar" role="group" :aria-label="t('workspace.barLabel')" :class="{ 'ws-bar--icons': iconOnly }">
     <button
-      v-for="p in PANES"
+      v-for="p in visiblePanes"
       :key="p.id"
       type="button"
       class="ws-tile"
@@ -58,13 +58,17 @@ import type { PaneId } from '~/composables/useWorkspaceLayout';
 defineProps<{ iconOnly?: boolean; deck?: boolean }>();
 
 const { t } = useLocalization();
-const { panes, isDetached, togglePane, expandPane } = useWorkspaceLayout();
+const { panes, isDetached, isAvailable, togglePane, expandPane } = useWorkspaceLayout();
 
 const PANES: { id: PaneId; icon: string; labelKey: string }[] = [
   { id: 'playlist', icon: 'queue_music', labelKey: 'playlist.title' },
   { id: 'cart',     icon: 'grid_view',   labelKey: 'cart.title' },
   { id: 'mixer',    icon: 'instant_mix', labelKey: 'mixer.title' },
+  { id: 'remote',   icon: 'settings_remote', labelKey: 'remote.title' },
 ];
+
+// Remote has a tile only while the show has a connection switched on for it.
+const visiblePanes = computed(() => PANES.filter(p => isAvailable(p.id)));
 
 function tileTitle(p: { id: PaneId; labelKey: string }): string {
   const name = t(p.labelKey);
@@ -165,7 +169,7 @@ function tileTitle(p: { id: PaneId; labelKey: string }): string {
 }
 
 // Phone: a bottom tab bar, full width, thumb-sized, clear of the home
-// indicator. Three equal tabs; the lit one carries the accent bar on top.
+// indicator. Equal tabs, three or four; the lit one carries the accent bar on top.
 .ws-bar--deck {
   border-radius: 0;
   border-width: 1px 0 0;
