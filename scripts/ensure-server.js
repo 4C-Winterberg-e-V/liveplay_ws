@@ -39,12 +39,12 @@ function configure() {
   // Pick a preset that matches the host. Falls through to 'default' (Ninja)
   // on Unix; vs2022 on Windows so users don't need Ninja on PATH.
   const preset = process.platform === 'win32' ? 'vs2022' : 'default';
-  run('cmake', ['--preset', preset, '-S', SERVER_DIR]);
+  run('cmake', ['--preset', preset], { cwd: SERVER_DIR });
 }
 
 function build() {
   const preset = process.platform === 'win32' ? 'vs2022' : 'default';
-  run('cmake', ['--build', BUILD_DIR, '--preset', preset]);
+  run('cmake', ['--build', BUILD_DIR, '--preset', preset], { cwd: SERVER_DIR });
 }
 
 const existing = findBinary();
