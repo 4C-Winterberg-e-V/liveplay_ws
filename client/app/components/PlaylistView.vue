@@ -10,7 +10,7 @@
              carry the names once a narrow pane has dropped the labels. -->
         <div v-if="!showMode && !overInternet" class="playlist-actions">
           <Btn icon="audio_file" :text="t('playlist.importAudio')" :title="t('playlist.importAudio')" :disabled="!currentProject" @click="handleImport" />
-          <Btn v-if="!inBrowser" icon="youtube_activity" :text="t('youtube.importFromYouTube')" :title="t('youtube.importFromYouTube')" bg-style="youtube" :disabled="!currentProject" @click="showYouTubeModal = true" />
+          <Btn v-if="!inBrowser" icon="youtube_activity" :text="t('youtube.importFromYouTube')" :title="server.isLocalServer ? t('youtube.importFromYouTube') : t('youtube.localOnly')" bg-style="youtube" :disabled="!currentProject || !server.isLocalServer" @click="showYouTubeModal = true" />
           <Btn icon="folder" :text="t('playlist.addGroup')" :title="t('playlist.addGroup')" :disabled="!currentProject" @click="handleAddGroup" />
         </div>
         <PaneControls v-if="!isDetachedWindow" pane="playlist" :divided="!showMode && !overInternet" />
@@ -103,6 +103,7 @@ const overInternet = OVER_INTERNET;
 const props = defineProps<{ isDetachedWindow?: boolean }>();
 const { playlistTabs, itemsOnActiveTab, activePlaylistTabId, selectTab, followLabel } = useShowTabs();
 const { mount: mountWindowHotkeys, unmount: unmountWindowHotkeys } = useCartHotkeys();
+const server = useLiveplayServer();
 const { currentProject, addItem, consumePendingAutoProcess, updateIndices, saveProject, triggerWaveformUpdate, isLoading, getAllItemsFlat, resolveProjectPath, findItemByUuid, projectEpoch } = useProject();
 const { t } = useLocalization();
 const { levels: outputTargetLevels } = useOutputTarget();
@@ -754,6 +755,7 @@ const handleAddGroup = () => {
   } as GroupItem;
 
   addItem(groupItem);
+  saveProject();
 };
 
 const handleDrop = async (e: DragEvent) => {
@@ -777,7 +779,7 @@ const handleDrop = async (e: DragEvent) => {
       index: [currentProject.value.items.length],
     } as AudioItem;
     addItem(clone);
-    deleteCartItems([cartUuid]);
+    deleteCartItems([cartUuid]);   // saves
     return;
   }
 
