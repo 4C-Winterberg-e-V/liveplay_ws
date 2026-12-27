@@ -19,7 +19,7 @@ The standalone server binds to `0.0.0.0:4480` by default. HTTP and WebSocket sha
 
 ## Data directory
 
-The server writes `liveplay.json`, `users.json`, `outputs.json`, `prefs/`, `logs/` and its crash records to one data directory, chosen by `--data-dir <path>`, then `LIVEPLAY_DATA_DIR`, then the executable's own folder if it is writable. When it is not (the Linux `.deb` under `/opt`, the AppImage, a per-machine Windows install) the server uses a per-user directory instead, copying any `liveplay.json`, `users.json` or `outputs.json` it finds beside the executable the first time:
+The server writes `liveplay.json`, `users.json`, `outputs.json`, `prefs/`, `logs/` and its crash records to one data directory, chosen by `--data-dir <path>`, then `LIVEPLAY_DATA_DIR`, then the executable's own folder. Two kinds of server use a per-user directory instead: one whose own folder is not writable (the Linux `.deb` under `/opt`, the AppImage, a per-machine Windows install), and one that is part of an installed app, because an update replaces that folder. The first time, it copies any `liveplay.json`, `users.json`, `outputs.json`, `secret.key` and `prefs/` it finds beside the executable. The per-user directories are:
 
 | Platform | Per-user data directory |
 |---|---|
@@ -56,11 +56,14 @@ All current server-config fields require a restart. The settings API distinguish
 | `--master-ceiling-db` | `LIVEPLAY_MASTER_CEILING_DB` | -0.3 dB |
 | `--fs-root` (repeatable) | `LIVEPLAY_FS_ROOTS` | No configured roots |
 | `--cors-origin` | `LIVEPLAY_CORS_ORIGIN` | `*` |
+| `--web-root` | None | None (no UI served) |
 | `--verbose`, `-v` | None | false |
 | `--lock-server-config` | `LIVEPLAY_LOCK_SERVER_CONFIG` | false |
 | `--silent` | None | false |
 
 `--silent` runs the server without a console window and puts an icon in the system tray (the menu bar on macOS) instead. The icon belongs to the server, so it stays while the server runs even after the desktop app quits. Its menu shows the port and PID and has Show console, Open log folder and Stop server. On Windows, Show console brings the real console back (Hide console releases it again). On macOS and Linux it opens the live log in a terminal. On Linux the icon needs `libayatana-appindicator3` (or `libappindicator3`) and a desktop session; without them the server runs headless and logs why. The desktop app passes `--silent` when **Settings → Server → Run the server silently in the system tray** is on, or when the app itself is started with `--silent`.
+
+`--web-root` names a renderer build (`client/.output/public`) for phone remote; the desktop app passes its own. The server serves it only while phone remote is switched on (**Settings → Phone Remote**, state in `remote-access.json` in the data directory): every non-`/api` GET falls back to its `index.html`, and nothing outside the directory is served. While phone remote is on, requests whose Host is not an IP address, `localhost`, one of this machine's names or an allowed host are refused, and a browser on another device needs an account: phone remote cannot be switched on while accounts are off, and if they are switched off later such a browser gets only the renderer's files and the public routes. See the [README](../README.md#phone-remote) and the API reference's `/api/remote` routes.
 
 Environment root lists use `;` on Windows and `:` elsewhere. In JSON, `fsRoots` is an array. `lockServerConfig` is a launch/file setting, not an API-writable field; when enabled, it blocks configuration edits even by administrators. It does not lock every other server operation.
 

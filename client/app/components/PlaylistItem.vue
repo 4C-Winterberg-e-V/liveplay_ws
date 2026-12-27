@@ -193,6 +193,7 @@
             :icon="'headphones'"
             :highlight-color="isPreviewing ? 'var(--color-accent)' : 'var(--color-success)'"
             :is-active="isPreviewing"
+            class="action-preview"
             :class="{ 'no-device': !previewReady }"
             context="Playlist"
             @click.stop="isPreviewing ? handleStopPreview() : handleStartPreview()"
@@ -692,6 +693,7 @@ const handleDelete = () => {
   if (requestDeleteFromButton(props.item.uuid)) return;
   if (confirm(t('actions.confirmDelete', { name: props.item.displayName }))) {
     removeItem(props.item.uuid);
+    useProject().saveProject();
   }
 };
 
@@ -748,9 +750,11 @@ const handleDragLeave = () => {
 
 const handleDrop = (e: DragEvent) => {
   e.preventDefault();
-  e.stopPropagation();
-
   dragPosition.value = null;
+  // Audio files from the desktop are the playlist's to import, wherever on it
+  // they are let go.
+  if (e.dataTransfer?.files.length) return;
+  e.stopPropagation();
 
   // Rows are read-only in Show Mode — no reordering or import drops.
   if (showMode.value) return;
@@ -1312,6 +1316,31 @@ const findItemByIndex = (index: number[]): AudioItem | GroupItem | null => {
   .item-content {
     cursor: default;
   }
+}
+
+/* Phone (html.is-compact, useCompactLayout): the row is the full screen
+   width, so the name gets the room. Pre-listen and the behaviour flags go —
+   a phone is not where cues are auditioned or inspected — and Play / Set
+   next stay at 44px, the smallest comfortable thumb target. */
+html.is-compact .playlist-item {
+  .item-content {
+    min-height: 56px;
+    padding: var(--spacing-xs) var(--spacing-sm);
+    font-size: 1rem;
+  }
+  .item-index { font-size: 1em; min-width: 1.6em; }
+  .item-name { font-size: 1.05em; }
+  .item-duration { font-size: 1.05em; font-variant-numeric: tabular-nums; }
+  .behavior-indicators { display: none; }
+  .status-pill { font-size: 12px; height: 24px; padding: 0 8px; }
+  .item-actions { gap: var(--spacing-xs); }
+  :deep(.action-btn--playlist) {
+    width: 44px;
+    height: 44px;
+    .material-symbols-rounded { font-size: 22px; }
+  }
+  .item-actions > .action-preview { display: none; }
+  .item-content { touch-action: manipulation; }
 }
 
 @media (max-width: 1050px) {
